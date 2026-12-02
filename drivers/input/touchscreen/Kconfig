@@ -1425,5 +1425,6 @@ config TOUCHSCREEN_HIMAX_HX83112B
 	  module will be called himax_hx83112b.
 
 
+source "drivers/input/touchscreen/oplus_touchscreen_v2/Kconfig"
 
 endif

@@ -122,3 +122,6 @@ obj-$(CONFIG_TOUCHSCREEN_ZINITIX)	+= zinitix.o
 obj-$(CONFIG_TOUCHSCREEN_HIMAX_HX83112B)	+= himax_hx83112b.o
 
 # Downstream vendor drivers
+
+# porsche (from the oplus 5.4 kernel)
+obj-$(CONFIG_TOUCHPANEL_OPLUS)	+= oplus_touchscreen_v2/

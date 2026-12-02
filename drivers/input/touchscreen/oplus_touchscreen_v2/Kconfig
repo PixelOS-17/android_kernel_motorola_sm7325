@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# OPLUS touchpanel v2 (ported from the porsche 5.4 kernel; FocalTech only)
+#
+
+config TOUCHPANEL_OPLUS
+	tristate "OPLUS tp module"
+	depends on I2C && INPUT
+	help
+	  Say Y here if you have an OPLUS touchscreen (oplus_touchscreen_v2 core).
+
+if TOUCHPANEL_OPLUS
+
+config TOUCHPANEL_LATE_INIT
+	bool "Register the IC driver at late_initcall"
+
+config TOUCHIRQ_UPDATE_QOS
+	bool "OPLUS touchpanel driver update qos"
+	help
+	  Say Y here if you want to update qos value in irq handler.
+
+config TOUCHPANEL_TRUSTED_TOUCH
+	bool "touchpanel Qcom Trusted Touch"
+	depends on BROKEN
+	help
+	  Needs the Gunyah 5.4 APIs, not ported.
+
+config TOUCHPANEL_NEW_SET_IRQ_WAKE
+	bool "Use enable_irq_wake instead of disable_irq_nosync"
+
+config OPLUS_TP_APK
+	bool "OPLUS apk node create"
+
+config REMOVE_OPLUS_FUNCTION
+	bool "REMOVE_OPLUS_FUNCTION"
+	help
+	  Say Y here if you want to remove all oplus function when bring up.
+
+config TOUCHPANEL_MULTI_NOFLASH
+	bool "Multiple noflash TPs using"
+
+config TOUCHPANEL_NOTIFY
+	tristate "touch notify"
+	help
+	  touchpanel_event_notify chain (used by the oplus fingerprint driver).
+
+source "drivers/input/touchscreen/oplus_touchscreen_v2/touch_custom/Kconfig"
+
+config TOUCHPANEL_FOCAL
+	tristate "TP Focal_IC enable or not for OPLUS"
+	help
+	  Say Y to enable driver for Touchpanel using FOCALTECH IC.
+
+if TOUCHPANEL_FOCAL
+source "drivers/input/touchscreen/oplus_touchscreen_v2/Focal/Kconfig"
+endif
+
+endif
