@@ -71,6 +71,15 @@ config CNSS_QCA6390
 	  These changes are needed to support the new hardware architecture
 	  for CNSS QCA6390 chipset.
 
+config OPLUS_FEATURE_WIFI_BDF
+	bool "OPLUS WiFi BDF selection"
+	depends on CNSS2
+	help
+	  OPLUS (porsche) board data file handling: firmware/BDF files are
+	  requested without the per-chip path prefix, and the generic ELF
+	  BDF name for board_id 0xFF follows the OPLUS chip_id rule
+	  (bdwlang.elf / bdwlanw.elf / bdwlan.elf).
+
 config CNSS_EMULATION
 	bool "Enable specific changes for emulation hardware"
 	depends on CNSS2

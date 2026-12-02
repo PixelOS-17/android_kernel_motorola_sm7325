@@ -29,6 +29,8 @@
 #define REGDB_FILE_NAME			"regdb.bin"
 #define HDS_FILE_NAME			"hds.bin"
 #define CHIP_ID_GF_MASK			0x10
+#define ELF_BDF_FILE_NAME_WCN		"bdwlanw.elf"
+#define CHIP_ID_WCN6856			0x2
 
 #define QDSS_TRACE_CONFIG_FILE		"qdss_trace_config"
 /*
@@ -723,6 +725,20 @@ static int cnss_get_bdf_file_name(struct cnss_plat_data *plat_priv,
 			cnss_pr_dbg("filename_tmp:%s len:%d\n",
 				    filename_tmp, filename_len);
 		/* Board ID will be equal or less than 0xFF in GF mask case */
+		} else if (plat_priv->board_info.board_id == 0xFF &&
+			   IS_ENABLED(CONFIG_OPLUS_FEATURE_WIFI_BDF)) {
+			/* OPLUS: odm ships bdwlang.elf (GF) and bdwlanw.elf */
+			cnss_pr_info("OPLUS BDF: chip_id 0x%x\n",
+				    plat_priv->chip_info.chip_id);
+			if (!(plat_priv->chip_info.chip_id & CHIP_ID_WCN6856))
+				snprintf(filename_tmp, filename_len,
+					 ELF_BDF_FILE_NAME);
+			else if (plat_priv->chip_info.chip_id & CHIP_ID_GF_MASK)
+				snprintf(filename_tmp, filename_len,
+					 ELF_BDF_FILE_NAME_GF);
+			else
+				snprintf(filename_tmp, filename_len,
+					 ELF_BDF_FILE_NAME_WCN);
 		} else if (plat_priv->board_info.board_id == 0xFF) {
 			if (plat_priv->chip_info.chip_id & CHIP_ID_GF_MASK)
 				snprintf(filename_tmp, filename_len,

@@ -5328,6 +5328,9 @@ static void cnss_get_pm_domain_info(struct cnss_plat_data *plat_priv)
 
 static bool cnss_use_fw_path_with_prefix(struct cnss_plat_data *plat_priv)
 {
+	/* OPLUS firmware is flat; skip the slow qca6490/ miss + MHI fallback */
+	if (IS_ENABLED(CONFIG_OPLUS_FEATURE_WIFI_BDF))
+		return false;
 	return (of_property_read_bool(plat_priv->plat_dev->dev.of_node,
 				      "qcom,converged-dt") ||
 		of_property_read_bool(plat_priv->plat_dev->dev.of_node,
@@ -5778,7 +5781,8 @@ static int cnss_get_bdf_filename_from_dt(struct cnss_plat_data *plat_priv)
 
 	}
 
-	return ret;
+	/* no "bdf-names" property: use the board-id based BDF name */
+	return ret == -EINVAL ? 0 : ret;
 }
 
 static int cnss_probe(struct platform_device *plat_dev)
