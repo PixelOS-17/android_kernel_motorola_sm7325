@@ -121,6 +121,26 @@ static int dsi_panel_vreg_put(struct dsi_panel *panel)
 	return rc;
 }
 
+static void dsi_panel_request_opt_gpio(int *gpio, const char *label)
+{
+	if (gpio_is_valid(*gpio) && gpio_request(*gpio, label)) {
+		DSI_WARN("request for %s failed\n", label);
+		*gpio = -EINVAL;
+	}
+}
+
+static void dsi_panel_set_supply_gpios(struct dsi_panel *panel, int val)
+{
+	struct dsi_panel_reset_config *r = &panel->reset_config;
+
+	if (gpio_is_valid(r->panel_vout_gpio))
+		gpio_direction_output(r->panel_vout_gpio, val);
+	if (gpio_is_valid(r->panel_vddr_aod_en_gpio))
+		gpio_direction_output(r->panel_vddr_aod_en_gpio, val);
+	if (gpio_is_valid(r->panel_ddic_en_gpio))
+		gpio_direction_output(r->panel_ddic_en_gpio, val);
+}
+
 static int dsi_panel_gpio_request(struct dsi_panel *panel)
 {
 	int rc = 0;
@@ -157,6 +177,10 @@ static int dsi_panel_gpio_request(struct dsi_panel *panel)
 			goto error_release_mode_sel;
 		}
 	}
+
+	dsi_panel_request_opt_gpio(&r_config->panel_vout_gpio, "panel_vout_gpio");
+	dsi_panel_request_opt_gpio(&r_config->panel_vddr_aod_en_gpio, "panel_vddr_aod_en_gpio");
+	dsi_panel_request_opt_gpio(&r_config->panel_ddic_en_gpio, "panel_ddic_en_gpio");
 
 	if (gpio_is_valid(panel->panel_test_gpio)) {
 		rc = gpio_request(panel->panel_test_gpio, "panel_test_gpio");
@@ -201,6 +225,13 @@ static int dsi_panel_gpio_release(struct dsi_panel *panel)
 
 	if (gpio_is_valid(panel->panel_test_gpio))
 		gpio_free(panel->panel_test_gpio);
+
+	if (gpio_is_valid(r_config->panel_vout_gpio))
+		gpio_free(r_config->panel_vout_gpio);
+	if (gpio_is_valid(r_config->panel_vddr_aod_en_gpio))
+		gpio_free(r_config->panel_vddr_aod_en_gpio);
+	if (gpio_is_valid(r_config->panel_ddic_en_gpio))
+		gpio_free(r_config->panel_ddic_en_gpio);
 
 	return rc;
 }
@@ -379,6 +410,8 @@ static int dsi_panel_power_on(struct dsi_panel *panel)
 		goto error_disable_vregs;
 	}
 
+	dsi_panel_set_supply_gpios(panel, 1);
+
 	rc = dsi_panel_reset(panel);
 	if (rc) {
 		DSI_ERR("[%s] failed to reset panel, rc=%d\n", panel->name, rc);
@@ -416,6 +449,8 @@ static int dsi_panel_power_off(struct dsi_panel *panel)
 
 	if (gpio_is_valid(panel->reset_config.lcd_mode_sel_gpio))
 		gpio_set_value_cansleep(panel->reset_config.lcd_mode_sel_gpio, 0);
+
+	dsi_panel_set_supply_gpios(panel, 0);
 
 	if (gpio_is_valid(panel->panel_test_gpio)) {
 		rc = gpio_direction_input(panel->panel_test_gpio);
@@ -2511,6 +2546,13 @@ static int dsi_panel_parse_gpios(struct dsi_panel *panel)
 		DSI_DEBUG("mode gpio not specified\n");
 
 	DSI_DEBUG("mode gpio=%d\n", panel->reset_config.lcd_mode_sel_gpio);
+
+	panel->reset_config.panel_vout_gpio = utils->get_named_gpio(utils->data,
+				"qcom,platform-panel-vout-gpio", 0);
+	panel->reset_config.panel_vddr_aod_en_gpio = utils->get_named_gpio(utils->data,
+				"qcom,platform-panel-vddr-aod-en-gpio", 0);
+	panel->reset_config.panel_ddic_en_gpio = utils->get_named_gpio(utils->data,
+				"qcom,platform-panel-ddic-en-gpio", 0);
 
 	data = utils->get_property(utils->data,
 		"qcom,mdss-dsi-mode-sel-gpio-state", NULL);

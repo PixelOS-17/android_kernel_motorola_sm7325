@@ -171,6 +171,10 @@ struct dsi_panel_reset_config {
 	int reset_gpio;
 	int disp_en_gpio;
 	int lcd_mode_sel_gpio;
+	/* oplus panels: extra panel supply enables (VOUT, VDDR, DDIC) */
+	int panel_vout_gpio;
+	int panel_vddr_aod_en_gpio;
+	int panel_ddic_en_gpio;
 	u32 mode_sel_state;
 };
 
