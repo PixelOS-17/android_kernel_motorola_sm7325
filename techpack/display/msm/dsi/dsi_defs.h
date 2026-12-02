@@ -302,6 +302,9 @@ enum dsi_cmd_set_type {
 	DSI_CMD_SET_CALIBRATION_DATA,
 	/* oplus: display on, sent with the first backlight level after panel on */
 	DSI_CMD_SET_POST_ON_BACKLIGHT,
+	/* oplus: enter/leave the panel HBM mode around bl-normal-max-level */
+	DSI_CMD_SET_HBM_ENTER_SWITCH,
+	DSI_CMD_SET_HBM_EXIT_SWITCH,
 	DSI_CMD_SET_MAX
 };
 

@@ -612,6 +612,20 @@ static int dsi_panel_update_backlight(struct dsi_panel *panel,
 		dsi->mode_flags |= MIPI_DSI_MODE_LPM;
 	}
 
+	if (panel->bl_config.bl_normal_max_level) {
+		bool hbm = bl_lvl > panel->bl_config.bl_normal_max_level;
+
+		if (hbm != panel->bl_config.hbm_switch_on) {
+			rc = dsi_panel_tx_cmd_set(panel, hbm ?
+					DSI_CMD_SET_HBM_ENTER_SWITCH :
+					DSI_CMD_SET_HBM_EXIT_SWITCH);
+			if (rc)
+				DSI_ERR("failed to send hbm switch cmds, rc=%d\n", rc);
+			else
+				panel->bl_config.hbm_switch_on = hbm;
+		}
+	}
+
 	if (panel->bl_config.bl_inverted_dbv)
 		bl_lvl = (((bl_lvl & 0xff) << 8) | (bl_lvl >> 8));
 
@@ -1990,6 +2004,8 @@ const char *cmd_set_prop_map[DSI_CMD_SET_MAX] = {
 	"qcom,mdss-dsi-qsync-off-commands",
 	"qcom,mdss-dsi-calibration-commands",
 	"qcom,mdss-dsi-post-on-backlight",
+	"qcom,mdss-dsi-hbm-enter-switch-command",
+	"qcom,mdss-dsi-hbm-exit-switch-command",
 };
 
 const char *cmd_set_state_map[DSI_CMD_SET_MAX] = {
@@ -2020,6 +2036,8 @@ const char *cmd_set_state_map[DSI_CMD_SET_MAX] = {
 	"qcom,mdss-dsi-qsync-off-commands-state",
 	"qcom,mdss-dsi-calibration-commands-state",
 	"qcom,mdss-dsi-post-on-backlight-state",
+	"qcom,mdss-dsi-hbm-enter-switch-command-state",
+	"qcom,mdss-dsi-hbm-exit-switch-command-state",
 };
 
 int dsi_panel_get_cmd_pkt_count(const char *data, u32 length, u32 *cnt)
@@ -2702,6 +2720,20 @@ static int dsi_panel_parse_bl_config(struct dsi_panel *panel)
 		"qcom,mdss-dsi-bl-inverted-dbv");
 
 	/*
+	 */
+
+	/*
+	 * The oplus 5.4 kernel patched mipi_dsi_dcs_set_display_brightness()
+	 * to send MSB first (VENDOR_EDIT), so oplus panels need inverted DBV.
+	 * LSB first makes the level jump around while brightness changes.
+	 */
+	if (utils->get_property(utils->data, "oplus,mdss-dsi-vendor-name", NULL))
+		panel->bl_config.bl_inverted_dbv = true;
+
+	if (utils->read_u32(utils->data, "qcom,mdss-dsi-bl-normal-max-level",
+			&panel->bl_config.bl_normal_max_level))
+		panel->bl_config.bl_normal_max_level = 0;
+
 	panel->bl_config.bl_remap = utils->read_bool(utils->data,
 		"qcom,mdss-dsi-bl-remap");
 
@@ -5015,6 +5047,7 @@ int dsi_panel_set_lp1(struct dsi_panel *panel)
 			"ibb", REGULATOR_MODE_IDLE);
 	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_LP1);
 	panel->need_power_on_backlight = true;
+	panel->bl_config.hbm_switch_on = false;
 	if (rc)
 		DSI_ERR("[%s] failed to send DSI_CMD_SET_LP1 cmd, rc=%d\n",
 		       panel->name, rc);
@@ -5417,6 +5450,7 @@ int dsi_panel_enable(struct dsi_panel *panel)
 
 	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_ON);
 	panel->need_power_on_backlight = true;
+	panel->bl_config.hbm_switch_on = false;
 	if (rc) {
 		DSI_ERR("[%s] failed to send DSI_CMD_SET_ON cmds, rc=%d\n",
 		       panel->name, rc);

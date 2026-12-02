@@ -157,6 +157,10 @@ struct dsi_backlight_config {
 
 	/* DCS params */
 	bool lp_mode;
+
+	/* oplus: levels above this need the HBM enter switch, 0 = none */
+	u32 bl_normal_max_level;
+	bool hbm_switch_on;
 };
 
 struct dsi_reset_seq {
