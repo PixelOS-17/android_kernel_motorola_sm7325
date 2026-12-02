@@ -508,11 +508,11 @@ static ssize_t kernel_debug_write(struct file *f, const char __user *buf,
 	return 0;
 }
 
-static const struct file_operations tfa98xx_debug_ops =
+static const struct proc_ops tfa98xx_debug_ops =
 {
-	.open = kernel_debug_open,
-	.read = kernel_debug_read,
-	.write = kernel_debug_write,
+	.proc_open = kernel_debug_open,
+	.proc_read = kernel_debug_read,
+	.proc_write = kernel_debug_write,
 };
 #endif /* OPLUS_ARCH_EXTENDS */
 
@@ -989,7 +989,7 @@ static ssize_t tfa98xx_dbgfs_otc_get(struct file *file,
 #ifdef CONFIG_DEBUG_FS
 		struct i2c_client *i2c = file->private_data;
 #else /*CONFIG_DEBUG_FS*/
-		struct i2c_client *i2c = PDE_DATA(file_inode(file));
+		struct i2c_client *i2c = pde_data(file_inode(file));
 #endif/*CONFIG_DEBUG_FS*/
 	struct tfa98xx *tfa98xx = i2c_get_clientdata(i2c);
 	int value;
@@ -1078,7 +1078,7 @@ static ssize_t tfa98xx_dbgfs_mtpex_get(struct file *file,
 #ifdef CONFIG_DEBUG_FS
 		struct i2c_client *i2c = file->private_data;
 #else /*CONFIG_DEBUG_FS*/
-		struct i2c_client *i2c = PDE_DATA(file_inode(file));
+		struct i2c_client *i2c = pde_data(file_inode(file));
 #endif/*CONFIG_DEBUG_FS*/
 		struct tfa98xx *tfa98xx = i2c_get_clientdata(i2c);
 		char *str = NULL;
@@ -1154,7 +1154,7 @@ static ssize_t tfa98xx_dbgfs_temp_get(struct file *file,
 #ifdef CONFIG_DEBUG_FS
 		struct i2c_client *i2c = file->private_data;
 #else /*CONFIG_DEBUG_FS*/
-		struct i2c_client *i2c = PDE_DATA(file_inode(file));
+		struct i2c_client *i2c = pde_data(file_inode(file));
 #endif/*CONFIG_DEBUG_FS*/
 	struct tfa98xx *tfa98xx = i2c_get_clientdata(i2c);
 	int value;
@@ -1194,7 +1194,7 @@ static ssize_t tfa98xx_dbgfs_start_set(struct file *file,
 #ifdef CONFIG_DEBUG_FS
 	struct i2c_client *i2c = file->private_data;
 #else /*CONFIG_DEBUG_FS*/
-	struct i2c_client *i2c = PDE_DATA(file_inode(file));
+	struct i2c_client *i2c = pde_data(file_inode(file));
 #endif/*CONFIG_DEBUG_FS*/
 
 	struct tfa98xx *tfa98xx = i2c_get_clientdata(i2c);
@@ -1278,7 +1278,7 @@ static ssize_t tfa98xx_fres_write(struct file *file,
 #ifdef CONFIG_DEBUG_FS
         struct i2c_client *i2c = file->private_data;
 #else /*CONFIG_DEBUG_FS*/
-        struct i2c_client *i2c = PDE_DATA(file_inode(file));
+        struct i2c_client *i2c = pde_data(file_inode(file));
 #endif/*CONFIG_DEBUG_FS*/
 
 	struct tfa98xx *tfa98xx = i2c_get_clientdata(i2c);
@@ -1394,7 +1394,7 @@ static ssize_t tfa98xx_dbgfs_r_read(struct file *file,
 #ifdef CONFIG_DEBUG_FS
 	struct i2c_client *i2c = file->private_data;
 #else /*CONFIG_DEBUG_FS*/
-	struct i2c_client *i2c = PDE_DATA(file_inode(file));
+	struct i2c_client *i2c = pde_data(file_inode(file));
 #endif/*CONFIG_DEBUG_FS*/
 
 	struct tfa98xx *tfa98xx = i2c_get_clientdata(i2c);
@@ -1497,7 +1497,7 @@ static ssize_t tfa98xx_dbgfs_range_read(struct file *file,
 #ifdef CONFIG_DEBUG_FS
 	struct i2c_client *i2c = file->private_data;
 #else /*CONFIG_DEBUG_FS*/
-	struct i2c_client *i2c = PDE_DATA(file_inode(file));
+	struct i2c_client *i2c = pde_data(file_inode(file));
 #endif/*CONFIG_DEBUG_FS*/
 
 	struct tfa98xx *tfa98xx = i2c_get_clientdata(i2c);
@@ -1556,7 +1556,7 @@ static ssize_t tfa98xx_dbgfs_r_impedance_read(struct file *file,
 #ifdef CONFIG_DEBUG_FS
 	struct i2c_client *i2c = file->private_data;
 #else /*CONFIG_DEBUG_FS*/
-	struct i2c_client *i2c = PDE_DATA(file_inode(file));
+	struct i2c_client *i2c = pde_data(file_inode(file));
 #endif/*CONFIG_DEBUG_FS*/
 
 	struct tfa98xx *tfa98xx = i2c_get_clientdata(i2c);
@@ -1615,7 +1615,7 @@ static ssize_t tfa98xx_dbgfs_dsp_state_get(struct file *file,
 #ifdef CONFIG_DEBUG_FS
 	struct i2c_client *i2c = file->private_data;
 #else /*CONFIG_DEBUG_FS*/
-	struct i2c_client *i2c = PDE_DATA(file_inode(file));
+	struct i2c_client *i2c = pde_data(file_inode(file));
 #endif/*CONFIG_DEBUG_FS*/
 
 	struct tfa98xx *tfa98xx = i2c_get_clientdata(i2c);
@@ -1655,7 +1655,7 @@ static ssize_t tfa98xx_dbgfs_dsp_state_set(struct file *file,
 #ifdef CONFIG_DEBUG_FS
 	struct i2c_client *i2c = file->private_data;
 #else /*CONFIG_DEBUG_FS*/
-	struct i2c_client *i2c = PDE_DATA(file_inode(file));
+	struct i2c_client *i2c = pde_data(file_inode(file));
 #endif/*CONFIG_DEBUG_FS*/
 
 	struct tfa98xx *tfa98xx = i2c_get_clientdata(i2c);
@@ -1710,7 +1710,7 @@ static ssize_t tfa98xx_dbgfs_fw_state_get(struct file *file,
 #ifdef CONFIG_DEBUG_FS
 	struct i2c_client *i2c = file->private_data;
 #else /*CONFIG_DEBUG_FS*/
-	struct i2c_client *i2c = PDE_DATA(file_inode(file));
+	struct i2c_client *i2c = pde_data(file_inode(file));
 #endif/*CONFIG_DEBUG_FS*/
 
 	struct tfa98xx *tfa98xx = i2c_get_clientdata(i2c);
@@ -1834,7 +1834,7 @@ static ssize_t tfa98xx_dbgfs_rpc_read(struct file *file,
 #ifdef CONFIG_DEBUG_FS
 	struct i2c_client *i2c = file->private_data;
 #else /*CONFIG_DEBUG_FS*/
-	struct i2c_client *i2c = PDE_DATA(file_inode(file));
+	struct i2c_client *i2c = pde_data(file_inode(file));
 #endif/*CONFIG_DEBUG_FS*/
 
 
@@ -1877,7 +1877,7 @@ static ssize_t tfa98xx_dbgfs_rpc_send(struct file *file,
 #ifdef CONFIG_DEBUG_FS
 	struct i2c_client *i2c = file->private_data;
 #else /*CONFIG_DEBUG_FS*/
-	struct i2c_client *i2c = PDE_DATA(file_inode(file));
+	struct i2c_client *i2c = pde_data(file_inode(file));
 #endif/*CONFIG_DEBUG_FS*/
 
 	struct tfa98xx *tfa98xx = i2c_get_clientdata(i2c);
@@ -1996,7 +1996,7 @@ static ssize_t tfa98xx_dbgfs_pga_gain_get(struct file *file,
 #ifdef CONFIG_DEBUG_FS
 	struct i2c_client *i2c = file->private_data;
 #else /*CONFIG_DEBUG_FS*/
-	struct i2c_client *i2c = PDE_DATA(file_inode(file));
+	struct i2c_client *i2c = pde_data(file_inode(file));
 #endif/*CONFIG_DEBUG_FS*/
 
 	struct tfa98xx *tfa98xx = i2c_get_clientdata(i2c);
@@ -2031,30 +2031,30 @@ r_c_err:
 DEFINE_SIMPLE_ATTRIBUTE(tfa98xx_dbgfs_calib_otc_fops, tfa98xx_dbgfs_otc_get,
 						tfa98xx_dbgfs_otc_set, "%llu\n");
 #else
-static const struct file_operations tfa98xx_dbgfs_calib_otc_fops = {
-	.open = simple_open,
-	.read = tfa98xx_dbgfs_otc_get,
-	.llseek = default_llseek,
+static const struct proc_ops tfa98xx_dbgfs_calib_otc_fops = {
+	.proc_open = simple_open,
+	.proc_read = tfa98xx_dbgfs_otc_get,
+	.proc_lseek = default_llseek,
 };
 #endif
 #ifndef OPLUS_ARCH_EXTENDS
 DEFINE_SIMPLE_ATTRIBUTE(tfa98xx_dbgfs_calib_mtpex_fops, tfa98xx_dbgfs_mtpex_get,
 						tfa98xx_dbgfs_mtpex_set, "%llu\n");
 #else
-static const struct file_operations tfa98xx_dbgfs_calib_mtpex_fops = {
-	.open = simple_open,
-	.read = tfa98xx_dbgfs_mtpex_get,
-	.llseek = default_llseek,
+static const struct proc_ops tfa98xx_dbgfs_calib_mtpex_fops = {
+	.proc_open = simple_open,
+	.proc_read = tfa98xx_dbgfs_mtpex_get,
+	.proc_lseek = default_llseek,
 };
 #endif /* OPLUS_ARCH_EXTENDS */
 #ifndef OPLUS_ARCH_EXTENDS
 DEFINE_SIMPLE_ATTRIBUTE(tfa98xx_dbgfs_calib_temp_fops, tfa98xx_dbgfs_temp_get,
 						tfa98xx_dbgfs_temp_set, "%llu\n");
 #else
-static const struct file_operations tfa98xx_dbgfs_calib_temp_fops = {
-	.open = simple_open,
-	.read = tfa98xx_dbgfs_temp_get,
-	.llseek = default_llseek,
+static const struct proc_ops tfa98xx_dbgfs_calib_temp_fops = {
+	.proc_open = simple_open,
+	.proc_read = tfa98xx_dbgfs_temp_get,
+	.proc_lseek = default_llseek,
 };
 
 #endif
@@ -2062,79 +2062,79 @@ static const struct file_operations tfa98xx_dbgfs_calib_temp_fops = {
 DEFINE_SIMPLE_ATTRIBUTE(tfa98xx_dbgfs_pga_gain_fops, tfa98xx_dbgfs_pga_gain_get,
 						tfa98xx_dbgfs_pga_gain_set, "%llu\n");
 #else
-static const struct file_operations tfa98xx_dbgfs_pga_gain_fops = {
-	.open = simple_open,
-	.read = tfa98xx_dbgfs_pga_gain_get,
-	.llseek = default_llseek,
+static const struct proc_ops tfa98xx_dbgfs_pga_gain_fops = {
+	.proc_open = simple_open,
+	.proc_read = tfa98xx_dbgfs_pga_gain_get,
+	.proc_lseek = default_llseek,
 };
 #endif
 
-static const struct file_operations tfa98xx_dbgfs_calib_start_fops = {
-	.open = simple_open,
-	.write = tfa98xx_dbgfs_start_set,
-	.llseek = default_llseek,
+static const struct proc_ops tfa98xx_dbgfs_calib_start_fops = {
+	.proc_open = simple_open,
+	.proc_write = tfa98xx_dbgfs_start_set,
+	.proc_lseek = default_llseek,
 };
 
-static const struct file_operations tfa98xx_dbgfs_r_fops = {
-	.open = simple_open,
-	.read = tfa98xx_dbgfs_r_read,
-	.llseek = default_llseek,
+static const struct proc_ops tfa98xx_dbgfs_r_fops = {
+	.proc_open = simple_open,
+	.proc_read = tfa98xx_dbgfs_r_read,
+	.proc_lseek = default_llseek,
 };
 
-static const struct file_operations tfa98xx_dbgfs_fres_fops = {
-	.open = simple_open,
-	.read = tfa98xx_fres_read,
-	.write = tfa98xx_fres_write,
+static const struct proc_ops tfa98xx_dbgfs_fres_fops = {
+	.proc_open = simple_open,
+	.proc_read = tfa98xx_fres_read,
+	.proc_write = tfa98xx_fres_write,
 };
 #ifdef OPLUS_ARCH_EXTENDS
-static const struct file_operations tfa98xx_dbgfs_range_fops = {
-	.open = simple_open,
-	.read = tfa98xx_dbgfs_range_read,
-	.llseek = default_llseek,
+static const struct proc_ops tfa98xx_dbgfs_range_fops = {
+	.proc_open = simple_open,
+	.proc_read = tfa98xx_dbgfs_range_read,
+	.proc_lseek = default_llseek,
 };
-static const struct file_operations tfa98xx_dbgfs_r_aging_fops = {
-	.open = simple_open,
-	.read = tfa98xx_dbgfs_r_aging_read,
-	.llseek = default_llseek,
+static const struct proc_ops tfa98xx_dbgfs_r_aging_fops = {
+	.proc_open = simple_open,
+	.proc_read = tfa98xx_dbgfs_r_aging_read,
+	.proc_lseek = default_llseek,
 };
-static const struct file_operations tfa98xx_dbgfs_r_impedance_fops = {
-	.open = simple_open,
-	.read = tfa98xx_dbgfs_r_impedance_read,
-	.llseek = default_llseek,
+static const struct proc_ops tfa98xx_dbgfs_r_impedance_fops = {
+	.proc_open = simple_open,
+	.proc_read = tfa98xx_dbgfs_r_impedance_read,
+	.proc_lseek = default_llseek,
 };
 #endif /* OPLUS_ARCH_EXTENDS */
 
-static const struct file_operations tfa98xx_dbgfs_version_fops = {
-	.open = simple_open,
-	.read = tfa98xx_dbgfs_version_read,
-	.llseek = default_llseek,
+static const struct proc_ops tfa98xx_dbgfs_version_fops = {
+	.proc_open = simple_open,
+	.proc_read = tfa98xx_dbgfs_version_read,
+	.proc_lseek = default_llseek,
 };
 
-static const struct file_operations tfa98xx_dbgfs_dsp_state_fops = {
-	.open = simple_open,
-	.read = tfa98xx_dbgfs_dsp_state_get,
-	.write = tfa98xx_dbgfs_dsp_state_set,
-	.llseek = default_llseek,
+static const struct proc_ops tfa98xx_dbgfs_dsp_state_fops = {
+	.proc_open = simple_open,
+	.proc_read = tfa98xx_dbgfs_dsp_state_get,
+	.proc_write = tfa98xx_dbgfs_dsp_state_set,
+	.proc_lseek = default_llseek,
 };
 
-static const struct file_operations tfa98xx_dbgfs_fw_state_fops = {
-	.open = simple_open,
-	.read = tfa98xx_dbgfs_fw_state_get,
-	.llseek = default_llseek,
+static const struct proc_ops tfa98xx_dbgfs_fw_state_fops = {
+	.proc_open = simple_open,
+	.proc_read = tfa98xx_dbgfs_fw_state_get,
+	.proc_lseek = default_llseek,
 };
 
-static const struct file_operations tfa98xx_dbgfs_rpc_fops = {
-	.open = simple_open,
-	.read = tfa98xx_dbgfs_rpc_read,
-	.write = tfa98xx_dbgfs_rpc_send,
-	.llseek = default_llseek,
+static const struct proc_ops tfa98xx_dbgfs_rpc_fops = {
+	.proc_open = simple_open,
+	.proc_read = tfa98xx_dbgfs_rpc_read,
+	.proc_write = tfa98xx_dbgfs_rpc_send,
+	.proc_lseek = default_llseek,
 };
 
 #ifdef OPLUS_FEATURE_AUDIO_FTM
-static const struct file_operations tfa98xx_selfcheck_fops = {
-	.open = simple_open,
-	.read = tfa98xx_selfcheck_read,
-	.llseek = default_llseek,
+static const struct proc_ops tfa98xx_selfcheck_fops = {
+	.proc_open = simple_open,
+	.proc_read = tfa98xx_selfcheck_read,
+	.proc_lseek = default_llseek,
 };
 #endif /* OPLUS_FEATURE_AUDIO_FTM */
 
@@ -3642,7 +3642,7 @@ static int tfa98xx_load_container(struct tfa98xx *tfa98xx)
 {
 	tfa98xx->dsp_fw_state = TFA98XX_DSP_FW_PENDING;
 
-	return request_firmware_nowait(THIS_MODULE, FW_ACTION_HOTPLUG,
+	return request_firmware_nowait(THIS_MODULE, FW_ACTION_UEVENT,
 	                               fw_name, tfa98xx->dev, GFP_KERNEL,
 	                               tfa98xx, tfa98xx_container_loaded);
 }
@@ -4143,7 +4143,7 @@ static int tfa98xx_set_fmt(struct snd_soc_dai *dai, unsigned int fmt)
 	/* Supported mode: regular I2S, slave, or PDM */
 	switch (fmt & SND_SOC_DAIFMT_FORMAT_MASK) {
 	case SND_SOC_DAIFMT_I2S:
-		if ((fmt & SND_SOC_DAIFMT_MASTER_MASK) != SND_SOC_DAIFMT_CBS_CFS) {
+		if ((fmt & SND_SOC_DAIFMT_MASTER_MASK) != SND_SOC_DAIFMT_CBC_CFC) {
 			dev_err(component->dev, "Invalid Codec master mode\n");
 			return -EINVAL;
 		}
@@ -4663,7 +4663,7 @@ static int tfa98xx_parse_dt(struct device *dev, struct tfa98xx *tfa98xx,
 
 
 static ssize_t tfa98xx_reg_write(struct file *filp, struct kobject *kobj,
-				struct bin_attribute *bin_attr,
+				const struct bin_attribute *bin_attr,
 				char *buf, loff_t off, size_t count)
 {
 	struct device *dev = container_of(kobj, struct device, kobj);
@@ -4680,7 +4680,7 @@ static ssize_t tfa98xx_reg_write(struct file *filp, struct kobject *kobj,
 }
 
 static ssize_t tfa98xx_rw_write(struct file *filp, struct kobject *kobj,
-				struct bin_attribute *bin_attr,
+				const struct bin_attribute *bin_attr,
 				char *buf, loff_t off, size_t count)
 {
 	struct device *dev = container_of(kobj, struct device, kobj);
@@ -4716,7 +4716,7 @@ retry:
 }
 
 static ssize_t tfa98xx_rw_read(struct file *filp, struct kobject *kobj,
-				struct bin_attribute *bin_attr,
+				const struct bin_attribute *bin_attr,
 				char *buf, loff_t off, size_t count)
 {
 	struct device *dev = container_of(kobj, struct device, kobj);
@@ -4773,8 +4773,7 @@ static struct bin_attribute dev_attr_reg = {
 	.write = tfa98xx_reg_write,
 };
 
-static int tfa98xx_i2c_probe(struct i2c_client *i2c,
-			     const struct i2c_device_id *id)
+static int tfa98xx_i2c_probe(struct i2c_client *i2c)
 {
 	struct snd_soc_dai_driver *dai;
 	struct tfa98xx *tfa98xx;
@@ -4901,7 +4900,7 @@ static int tfa98xx_i2c_probe(struct i2c_client *i2c,
 
 	if (gpio_is_valid(tfa98xx->irq_gpio)) {
 		ret = devm_gpio_request_one(&i2c->dev, tfa98xx->irq_gpio,
-			GPIOF_DIR_IN, "TFA98XX_INT");
+			GPIOF_IN, "TFA98XX_INT");
 		if (ret)
 			return ret;
 	}
@@ -5175,7 +5174,7 @@ static int tfa98xx_i2c_probe(struct i2c_client *i2c,
 	return 0;
 }
 
-static int tfa98xx_i2c_remove(struct i2c_client *i2c)
+static void tfa98xx_i2c_remove(struct i2c_client *i2c)
 {
 	struct tfa98xx *tfa98xx = i2c_get_clientdata(i2c);
 
@@ -5231,11 +5230,6 @@ static int tfa98xx_i2c_remove(struct i2c_client *i2c)
 	}
 	#endif /* OPLUS_ARCH_EXTENDS */
 
-	if (gpio_is_valid(tfa98xx->irq_gpio))
-		devm_gpio_free(&i2c->dev, tfa98xx->irq_gpio);
-	if (gpio_is_valid(tfa98xx->reset_gpio))
-		devm_gpio_free(&i2c->dev, tfa98xx->reset_gpio);
-
 	mutex_lock(&tfa98xx_mutex);
 	list_del(&tfa98xx->list);
 	tfa98xx_device_count--;
@@ -5244,8 +5238,6 @@ static int tfa98xx_i2c_remove(struct i2c_client *i2c)
 		tfa98xx_container = NULL;
 	}
 	mutex_unlock(&tfa98xx_mutex);
-
-	return 0;
 }
 
 static const struct i2c_device_id tfa98xx_i2c_id[] = {
@@ -5297,8 +5289,7 @@ static int __init tfa98xx_i2c_init(void)
 	tfa98xx_cache = kmem_cache_create("tfa98xx_cache", /* Cache name /proc/slabinfo */
 				PAGE_SIZE, /* Structure size, we should fit in single page */
 				0, /* Structure alignment */
-				(SLAB_HWCACHE_ALIGN | SLAB_RECLAIM_ACCOUNT |
-				SLAB_MEM_SPREAD), /* Cache property */
+				(SLAB_HWCACHE_ALIGN | SLAB_RECLAIM_ACCOUNT), /* Cache property */
 				NULL); /* Object constructor */
 	if (!tfa98xx_cache) {
 		pr_err("tfa98xx can't create memory pool\n");

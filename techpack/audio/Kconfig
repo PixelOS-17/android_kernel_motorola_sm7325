@@ -22,4 +22,11 @@ config SND_ENABLE_QCOM_PMIC_HAPTIC
 	help
 	  Enable it when qcom pmic haptic is used.
 
+config SND_SOC_TFA98XX
+	bool "NXP TFA98xx smart amplifier"
+	depends on I2C
+	help
+	  Build the NXP TFA98xx (TFA9874) speaker amplifier driver used by
+	  porsche, with the TFADSP speaker protection in the ADSP (q6afe).
+
 endif
