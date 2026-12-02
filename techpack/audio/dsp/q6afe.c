@@ -24,6 +24,28 @@
 #include "adsp_err.h"
 #include "q6afecal-hwdep.h"
 
+#if IS_ENABLED(CONFIG_SND_SOC_TFA98XX)
+/* oplus: TFADSP speaker protection for the NXP tfa98xx amps */
+#define TOPOLOGY_TFADSP_ID_TX			(0x1000B909)
+#define AFE_MODULE_ID_TFADSP_RX			(0x1000B911)
+#define AFE_MODULE_ID_TFADSP_TX			(0x1000B912)
+#define AFE_PARAM_ID_TFADSP_TX_SET_ENABLE	(0x1000B920)
+#define AFE_PARAM_ID_TFADSP_RX_CFG		(0x1000B921)
+#define AFE_PARAM_ID_TFADSP_RX_GET_RESULT	(0x1000B922)
+#define AFE_PARAM_ID_TFADSP_RX_SET_BYPASS	(0x1000B923)
+#define AFE_PARAM_ID_TFADSP_RX_SET_HAPTIC_GAIN	(0x1000B98F)
+
+/* oplus: smart PA power monitor in the TFADSP TX topology */
+#define MODULE_ID_SMARTPA_PM			0x10012D19
+#define AFE_PARAM_ID_SMARTPA_PM_ENABLE		0x10012D1A
+#define AFE_PARAM_ID_SMARTPA_PM_SET_PARAM	0x10012D1B
+#define AFE_PARAM_ID_SMARTPA_PM_RESULT		0x10012D1C
+
+static int smartpa_id;
+static int smartpa_mi2s_id = -1;
+static uint32_t afe_port_id_tfa_rx = AFE_PORT_ID_TERTIARY_MI2S_RX;
+static uint32_t afe_port_id_tfa_tx = AFE_PORT_ID_TERTIARY_MI2S_TX;
+#endif /* CONFIG_SND_SOC_TFA98XX */
 
 #define WAKELOCK_TIMEOUT	5000
 #define AFE_CLK_TOKEN	1024
@@ -277,6 +299,11 @@ struct afe_ctl {
 	uint32_t cps_ch_mask;
 	struct afe_cps_hw_intf_cfg *cps_config;
 	int lsm_afe_ports[MAX_LSM_SESSIONS];
+#if IS_ENABLED(CONFIG_SND_SOC_TFA98XX)
+	struct rtac_cal_block_data tfa_cal;
+	atomic_t tfa_state;
+	uint8_t *spk_pm_payload;
+#endif /* CONFIG_SND_SOC_TFA98XX */
 };
 
 struct afe_clkinfo_per_port {
@@ -959,6 +986,12 @@ static int32_t sp_make_afe_callback(uint32_t opcode, uint32_t *payload,
 		  sizeof(struct afe_sp_v4_param_tmax_xmax_logging) +
 		  (num_ch * sizeof(struct afe_sp_v4_channel_tmax_xmax_params));
 		break;
+#if IS_ENABLED(CONFIG_SND_SOC_TFA98XX)
+	case AFE_PARAM_ID_SMARTPA_PM_RESULT:
+		expected_size += param_hdr.param_size;
+		data_dest = (u32 *)this_afe.spk_pm_payload;
+		break;
+#endif /* CONFIG_SND_SOC_TFA98XX */
 	default:
 		pr_err("%s: Unrecognized param ID %d\n", __func__,
 		       param_hdr.param_id);
@@ -1071,6 +1104,23 @@ static bool afe_token_is_valid(uint32_t token)
 	return true;
 }
 
+#if IS_ENABLED(CONFIG_SND_SOC_TFA98XX)
+static bool tfa_make_afe_callback(uint32_t token, uint32_t *payload,
+				  uint32_t payload_size)
+{
+	if (atomic_read(&this_afe.tfa_state) == 1 &&
+	    payload_size == sizeof(uint32_t)) {
+		atomic_set(&this_afe.status, payload[0]);
+		atomic_set(&this_afe.state, payload[0] ? -1 : 0);
+		atomic_set(&this_afe.tfa_state, 0);
+		wake_up(&this_afe.wait[token]);
+		return true;
+	}
+
+	return false;
+}
+#endif /* CONFIG_SND_SOC_TFA98XX */
+
 static int32_t afe_callback(struct apr_client_data *data, void *priv)
 {
 	uint16_t i = 0;
@@ -1141,6 +1191,13 @@ static int32_t afe_callback(struct apr_client_data *data, void *priv)
 		}
 		this_afe.rx_cb = NULL;
 
+#if IS_ENABLED(CONFIG_SND_SOC_TFA98XX)
+		if (this_afe.tfa_cal.map_data.map_handle) {
+			afe_unmap_rtac_block(&this_afe.tfa_cal.map_data.map_handle);
+			this_afe.tfa_cal.map_data.map_handle = 0;
+		}
+#endif /* CONFIG_SND_SOC_TFA98XX */
+
 		return 0;
 	}
 	afe_callback_debug_print(data);
@@ -1159,6 +1216,12 @@ static int32_t afe_callback(struct apr_client_data *data, void *priv)
 		if (rtac_make_afe_callback(data->payload,
 					   data->payload_size))
 			return 0;
+
+#if IS_ENABLED(CONFIG_SND_SOC_TFA98XX)
+		if (tfa_make_afe_callback(data->token, data->payload,
+					  data->payload_size))
+			return 0;
+#endif /* CONFIG_SND_SOC_TFA98XX */
 
 		if (data->opcode == AFE_PORT_CMDRSP_GET_PARAM_V3)
 			param_id_pos = 4;
@@ -2499,6 +2562,82 @@ fail_cmd:
 	return ret;
 }
 
+#if IS_ENABLED(CONFIG_SND_SOC_TFA98XX)
+static int smartpa_pm_tx_port(int *port)
+{
+	if (smartpa_id != 1 ||
+	    afe_get_topology(afe_port_id_tfa_tx) != TOPOLOGY_TFADSP_ID_TX) {
+		pr_err("%s: no TFADSP TX topology on port 0x%x\n", __func__,
+		       afe_port_id_tfa_tx);
+		return -EINVAL;
+	}
+	*port = afe_port_id_tfa_tx;
+	return 0;
+}
+
+int set_smartpa_pm_status_apr(void *buf, int cmd_size)
+{
+	struct param_hdr_v3 param_hdr = {0};
+	u8 *packed_param_data;
+	u32 packed_param_size = 0;
+	int port, ret;
+
+	if (!buf || !q6core_is_adsp_ready())
+		return -EINVAL;
+
+	ret = smartpa_pm_tx_port(&port);
+	if (ret)
+		return ret;
+
+	packed_param_data = kzalloc(sizeof(param_hdr) + cmd_size, GFP_KERNEL);
+	if (!packed_param_data)
+		return -ENOMEM;
+
+	param_hdr.module_id = MODULE_ID_SMARTPA_PM;
+	param_hdr.instance_id = INSTANCE_ID_0;
+	param_hdr.param_id = AFE_PARAM_ID_SMARTPA_PM_ENABLE;
+	param_hdr.param_size = cmd_size;
+	ret = q6common_pack_pp_params(packed_param_data, &param_hdr,
+				      (u8 *)buf, &packed_param_size);
+	if (!ret)
+		ret = q6afe_set_params(port, q6audio_get_port_index(port),
+				       NULL, packed_param_data,
+				       packed_param_size);
+	if (ret)
+		pr_err("%s: set smartpa monitor failed for tx_port(0x%x)\n",
+		       __func__, port);
+
+	kfree(packed_param_data);
+	return ret;
+}
+EXPORT_SYMBOL(set_smartpa_pm_status_apr);
+
+int get_smartpa_pm_result_apr(void *buf, int cmd_size)
+{
+	struct param_hdr_v3 param_hdr = {0};
+	int port, ret;
+
+	if (!buf || !q6core_is_adsp_ready())
+		return -EINVAL;
+
+	ret = smartpa_pm_tx_port(&port);
+	if (ret)
+		return ret;
+
+	param_hdr.module_id = MODULE_ID_SMARTPA_PM;
+	param_hdr.instance_id = INSTANCE_ID_0;
+	param_hdr.param_id = AFE_PARAM_ID_SMARTPA_PM_RESULT;
+	param_hdr.param_size = cmd_size;
+	this_afe.spk_pm_payload = (uint8_t *)buf;
+
+	ret = q6afe_get_params(port, NULL, &param_hdr);
+	if (ret)
+		pr_err("%s: Failed to get smartpa pm result\n", __func__);
+	return ret;
+}
+EXPORT_SYMBOL(get_smartpa_pm_result_apr);
+#endif /* CONFIG_SND_SOC_TFA98XX */
+
 static int afe_spk_prot_prepare(int src_port, int dst_port, int param_id,
 		union afe_spkr_prot_config *prot_config, uint32_t param_size)
 {
@@ -2549,6 +2688,16 @@ static int afe_spk_prot_prepare(int src_port, int dst_port, int param_id,
 	case AFE_PARAM_ID_SP_V2_EX_VI_FTM_CFG:
 		param_info.module_id = AFE_MODULE_SPEAKER_PROTECTION_V2_EX_VI;
 		break;
+#if IS_ENABLED(CONFIG_SND_SOC_TFA98XX)
+	case AFE_PARAM_ID_TFADSP_RX_CFG:
+	case AFE_PARAM_ID_TFADSP_RX_SET_BYPASS:
+	case AFE_PARAM_ID_TFADSP_RX_SET_HAPTIC_GAIN:
+		param_info.module_id = AFE_MODULE_ID_TFADSP_RX;
+		break;
+	case AFE_PARAM_ID_TFADSP_TX_SET_ENABLE:
+		param_info.module_id = AFE_MODULE_ID_TFADSP_TX;
+		break;
+#endif /* CONFIG_SND_SOC_TFA98XX */
 	case AFE_PARAM_ID_SP_V4_VI_CHANNEL_MAP_CFG:
 	case AFE_PARAM_ID_SP_V4_VI_OP_MODE_CFG:
 	case AFE_PARAM_ID_SP_V4_VI_R0T0_CFG:
@@ -12162,6 +12311,159 @@ static void afe_release_uevent_data(struct kobject *kobj)
 	kfree(data);
 }
 
+#if IS_ENABLED(CONFIG_SND_SOC_TFA98XX)
+static uint32_t tfa_get_port_id(int mi2s_id, bool tx)
+{
+	static const uint32_t rx_ports[] = {
+		AFE_PORT_ID_PRIMARY_MI2S_RX, AFE_PORT_ID_SECONDARY_MI2S_RX,
+		AFE_PORT_ID_TERTIARY_MI2S_RX, AFE_PORT_ID_QUATERNARY_MI2S_RX,
+		AFE_PORT_ID_QUINARY_MI2S_RX, AFE_PORT_ID_SENARY_MI2S_RX,
+	};
+	static const uint32_t tx_ports[] = {
+		AFE_PORT_ID_PRIMARY_MI2S_TX, AFE_PORT_ID_SECONDARY_MI2S_TX,
+		AFE_PORT_ID_TERTIARY_MI2S_TX, AFE_PORT_ID_QUATERNARY_MI2S_TX,
+		AFE_PORT_ID_QUINARY_MI2S_TX, AFE_PORT_ID_SENARY_MI2S_TX,
+	};
+
+	/* tertiary MI2S unless the DT names another interface */
+	if (mi2s_id < 0 || mi2s_id >= ARRAY_SIZE(rx_ports))
+		mi2s_id = 2;
+	return tx ? tx_ports[mi2s_id] : rx_ports[mi2s_id];
+}
+
+/* Send a TFADSP message to the ADSP, or read the reply to the last one */
+int send_tfa_cal_apr(void *buf, int cmd_size, bool bRead)
+{
+	int32_t result = 0, port_id = afe_port_id_tfa_rx;
+	uint32_t port_index = 0, payload_size = 0;
+	size_t len;
+	struct rtac_cal_block_data *tfa_cal = &this_afe.tfa_cal;
+	struct mem_mapping_hdr mem_hdr;
+	struct param_hdr_v3 param_hdr;
+
+	memset(&mem_hdr, 0, sizeof(mem_hdr));
+	memset(&param_hdr, 0, sizeof(param_hdr));
+
+	if (!tfa_cal->map_data.mem_handle) {
+		/* Minimal chunk size is 4K */
+		tfa_cal->map_data.map_size = SZ_4K;
+		result = msm_audio_ion_alloc(&tfa_cal->map_data.mem_handle,
+					     tfa_cal->map_data.map_size,
+					     &tfa_cal->cal_data.paddr, &len,
+					     &tfa_cal->cal_data.kvaddr);
+		if (result < 0) {
+			pr_err("%s: allocate buffer failed! ret = %d\n",
+			       __func__, result);
+			return result;
+		}
+	}
+
+	if (!tfa_cal->map_data.map_handle) {
+		result = afe_map_rtac_block(tfa_cal);
+		if (result < 0) {
+			pr_err("%s: map buffer failed! ret = %d\n",
+			       __func__, result);
+			return result;
+		}
+	}
+
+	port_index = q6audio_get_port_index(port_id);
+	if (port_index >= AFE_MAX_PORTS) {
+		pr_err("%s: Invalid AFE port = 0x%x\n", __func__, port_id);
+		return -EINVAL;
+	}
+
+	if (cmd_size > (SZ_4K - sizeof(struct param_hdr_v3))) {
+		pr_err("%s: Invalid payload size = %d\n", __func__, cmd_size);
+		return -EINVAL;
+	}
+
+	param_hdr.module_id = AFE_MODULE_ID_TFADSP_RX;
+	param_hdr.instance_id = INSTANCE_ID_0;
+	param_hdr.param_size = cmd_size;
+
+	if (!bRead) {
+		param_hdr.param_id = AFE_PARAM_ID_TFADSP_RX_CFG;
+		q6common_pack_pp_params(tfa_cal->cal_data.kvaddr, &param_hdr,
+					buf, &payload_size);
+		tfa_cal->cal_data.size = payload_size;
+	} else {
+		param_hdr.param_id = AFE_PARAM_ID_TFADSP_RX_GET_RESULT;
+		tfa_cal->cal_data.size = cmd_size + sizeof(struct param_hdr_v3);
+	}
+
+	mem_hdr.data_payload_addr_lsw = lower_32_bits(tfa_cal->cal_data.paddr);
+	mem_hdr.data_payload_addr_msw =
+		msm_audio_populate_upper_32_bits(tfa_cal->cal_data.paddr);
+	mem_hdr.mem_map_handle = tfa_cal->map_data.map_handle;
+
+	result = afe_q6_interface_prepare();
+	if (result) {
+		pr_err("%s: Q6 interface prepare failed %d\n", __func__, result);
+		return result;
+	}
+
+	if (!bRead) {
+		if (q6common_is_instance_id_supported())
+			result = q6afe_set_params_v3(port_id, port_index,
+						     &mem_hdr, NULL, payload_size);
+		else
+			result = q6afe_set_params_v2(port_id, port_index,
+						     &mem_hdr, NULL, payload_size);
+	} else {
+		int8_t *resp = (int8_t *)tfa_cal->cal_data.kvaddr;
+
+		atomic_set(&this_afe.tfa_state, 1);
+		if (q6common_is_instance_id_supported()) {
+			result = q6afe_get_params_v3(port_id, port_index,
+						     &mem_hdr, &param_hdr);
+			resp += sizeof(struct param_hdr_v3);
+		} else {
+			result = q6afe_get_params_v2(port_id, port_index,
+						     &mem_hdr, &param_hdr);
+			resp += sizeof(struct param_hdr_v1);
+		}
+
+		if (result)
+			pr_err("%s: get response from port 0x%x failed %d\n",
+			       __func__, port_id, result);
+		else
+			memcpy(buf, resp, cmd_size);
+	}
+
+	return result;
+}
+EXPORT_SYMBOL(send_tfa_cal_apr);
+
+int send_tfa_cal_in_band(void *buf, int cmd_size)
+{
+	union afe_spkr_prot_config afe_spk_config;
+
+	if (cmd_size > sizeof(afe_spk_config))
+		return -EINVAL;
+
+	memcpy(&afe_spk_config, buf, cmd_size);
+
+	if (afe_spk_prot_prepare(afe_port_id_tfa_rx, 0,
+				 AFE_PARAM_ID_TFADSP_RX_CFG, &afe_spk_config,
+				 sizeof(union afe_spkr_prot_config)))
+		pr_err("%s: AFE_PARAM_ID_TFADSP_RX_CFG failed\n", __func__);
+
+	return 0;
+}
+EXPORT_SYMBOL(send_tfa_cal_in_band);
+
+/* Called by the tfa98xx driver with pa_id 1 and the MI2S index from its DT */
+void set_smartpa_info(int pa_id, int mi2s_id)
+{
+	smartpa_id = pa_id;
+	smartpa_mi2s_id = mi2s_id;
+	afe_port_id_tfa_rx = tfa_get_port_id(smartpa_mi2s_id, false);
+	afe_port_id_tfa_tx = tfa_get_port_id(smartpa_mi2s_id, true);
+}
+EXPORT_SYMBOL(set_smartpa_info);
+#endif /* CONFIG_SND_SOC_TFA98XX */
+
 int __init afe_init(void)
 {
 	int i = 0, ret;
@@ -12234,6 +12536,13 @@ int __init afe_init(void)
 
 void afe_exit(void)
 {
+#if IS_ENABLED(CONFIG_SND_SOC_TFA98XX)
+	if (this_afe.tfa_cal.map_data.map_handle) {
+		afe_unmap_rtac_block(&this_afe.tfa_cal.map_data.map_handle);
+		this_afe.tfa_cal.map_data.map_handle = 0;
+	}
+#endif /* CONFIG_SND_SOC_TFA98XX */
+
 	if (this_afe.apr) {
 		apr_reset(this_afe.apr);
 		atomic_set(&this_afe.state, 0);
