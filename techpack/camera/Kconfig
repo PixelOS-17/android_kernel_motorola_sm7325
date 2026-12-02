@@ -36,6 +36,15 @@ config CAMERA_CCI_MASTER_CHANGE
 	help
 	Enable it to switch cci master i2c address.
 
+config CAMERA_OPLUS_COMMON
+	bool "oplus/realme vendor camera HAL compatibility"
+	default n
+	help
+	  Build with OPLUS_FEATURE_CAMERA_COMMON: keeps the camera UAPI layout
+	  the oplus (realme) camera HAL was built against and adds the oplus
+	  sensor probe extensions (pseudo chip ids, vendor id match, Sony DPC),
+	  OEM sensor opcodes and /proc/qcom_flash.
+
 endif
 
 config SPECTRA_ISP

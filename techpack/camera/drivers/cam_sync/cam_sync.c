@@ -749,9 +749,13 @@ static int cam_sync_handle_deregister_user_payload(
 	list_for_each_entry_safe(user_payload_kernel, temp,
 				&row->user_payload_list, list) {
 		if (user_payload_kernel->payload_data[0] ==
-				userpayload_info.payload[0] &&
-				user_payload_kernel->payload_data[1] ==
-				userpayload_info.payload[1]) {
+				userpayload_info.payload[0]
+#ifndef OPLUS_FEATURE_CAMERA_COMMON
+				/* oplus HAL deregisters by payload[0] only (5.4) */
+				&& user_payload_kernel->payload_data[1] ==
+				userpayload_info.payload[1]
+#endif
+				) {
 			list_del_init(&user_payload_kernel->list);
 			CAM_MEM_FREE(user_payload_kernel);
 			user_payload_kernel = NULL;

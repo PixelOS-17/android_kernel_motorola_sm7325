@@ -394,14 +394,29 @@ static int cam_ois_slaveInfo_pkt_parser(struct cam_ois_ctrl_t *o_ctrl,
 		o_ctrl->io_master_info.cci_client->sid =
 			ois_info->slave_addr >> 1;
 		o_ctrl->ois_fw_flag = ois_info->ois_fw_flag;
+		o_ctrl->is_ois_calib = ois_info->is_ois_calib;
+#ifndef OPLUS_FEATURE_CAMERA_COMMON
 		o_ctrl->ois_preprog_flag = ois_info->ois_preprog_flag;
 		o_ctrl->ois_precoeff_flag = ois_info->ois_precoeff_flag;
-		o_ctrl->is_ois_calib = ois_info->is_ois_calib;
 		o_ctrl->ois_postcalib_flag = ois_info->ois_postcalib_flag;
 		o_ctrl->ois_fw_txn_data_sz = ois_info->ois_fw_txn_data_sz;
 		o_ctrl->ois_fw_inc_addr = ois_info->ois_fw_inc_addr;
 		o_ctrl->ois_fw_addr_type = ois_info->ois_fw_addr_type;
 		o_ctrl->ois_fw_data_type = ois_info->ois_fw_data_type;
+#else
+		/*
+		 * stock QC layout: no Motorola fw-download knobs. Use what the
+		 * stock/5.4 download did: byte addr, byte data, one burst of the
+		 * whole file to a fixed register (also avoids a /0 on data_type).
+		 */
+		o_ctrl->ois_preprog_flag = 0;
+		o_ctrl->ois_precoeff_flag = 0;
+		o_ctrl->ois_postcalib_flag = 0;
+		o_ctrl->ois_fw_txn_data_sz = 0;
+		o_ctrl->ois_fw_inc_addr = 0;
+		o_ctrl->ois_fw_addr_type = CAMERA_SENSOR_I2C_TYPE_BYTE;
+		o_ctrl->ois_fw_data_type = CAMERA_SENSOR_I2C_TYPE_BYTE;
+#endif
 		memcpy(o_ctrl->ois_name, ois_info->ois_name, OIS_NAME_LEN);
 		o_ctrl->ois_name[OIS_NAME_LEN - 1] = '\0';
 		o_ctrl->io_master_info.cci_client->retries = 3;
@@ -1957,6 +1972,15 @@ int cam_ois_driver_cmd(struct cam_ois_ctrl_t *o_ctrl, void *arg)
 		}
 		o_ctrl->cam_ois_state = CAM_OIS_CONFIG;
 		break;
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+	case CAM_GET_OIS_EIS_HALL:
+		/*
+		 * 5.4 only fills this from the onsemi LC898 poll thread; for
+		 * porsche's bu63169 that fifo stays empty, so it returns 0 with
+		 * no data. Mirror that.
+		 */
+		break;
+#endif
 	default:
 		CAM_ERR(CAM_OIS, "invalid opcode");
 		goto release_mutex;

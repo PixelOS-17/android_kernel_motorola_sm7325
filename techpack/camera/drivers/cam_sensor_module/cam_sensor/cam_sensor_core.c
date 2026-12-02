@@ -7,6 +7,9 @@
 #include <linux/module.h>
 #include <cam_sensor_cmn_header.h>
 #include "cam_sensor_core.h"
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+#include "oplus_cam_sensor_core.h"
+#endif
 #include "cam_sensor_util.h"
 #include "cam_soc_util.h"
 #include "cam_trace.h"
@@ -635,6 +638,14 @@ int32_t cam_handle_cmd_buffers_for_probe(void *cmd_buf,
 			CAM_ERR(CAM_SENSOR, "Updating the slave Info");
 			return rc;
 		}
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+		/* oplus module bins append a second probe struct: vendor id */
+		memset(&s_ctrl->sensordata->id_info, 0,
+			sizeof(s_ctrl->sensordata->id_info));
+		if (remain_len >= sizeof(struct cam_cmd_i2c_info) +
+			2 * sizeof(struct cam_cmd_probe))
+			cam_sensor_update_id_info(probe_info + 1, s_ctrl);
+#endif
 		cmd_buf = probe_info;
 	}
 		break;
@@ -897,12 +908,16 @@ int cam_sensor_match_id(struct cam_sensor_ctrl_t *s_ctrl)
 		}
 	}
 
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+	chipid = cam_override_chipid(s_ctrl);
+#else
 	rc = camera_io_dev_read(
 		&(s_ctrl->io_master_info),
 		slave_info->sensor_id_reg_addr,
 		&chipid,
 		s_ctrl->sensor_probe_addr_type,
 		s_ctrl->sensor_probe_data_type);
+#endif
 
 	CAM_DBG(CAM_SENSOR, "read id: 0x%x expected id 0x%x:",
 		chipid, slave_info->sensor_id);
@@ -912,6 +927,11 @@ int cam_sensor_match_id(struct cam_sensor_ctrl_t *s_ctrl)
 				chipid, slave_info->sensor_id);
 		return -ENODEV;
 	}
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+	if (slave_info->sensor_id == 0x0471)
+		oplus_sensor_sony_get_dpc_data(s_ctrl);
+	rc = cam_sensor_match_id_oem(s_ctrl, chipid);
+#endif
 	return rc;
 }
 
@@ -1539,6 +1559,13 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 			s_ctrl->sensordata->slave_info.sensor_slave_addr,
 			isSensorActive);
 	}
+		break;
+#endif
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+	case CAM_OEM_IO_CMD:
+	case CAM_OEM_GET_ID:
+	case CAM_GET_DPC_DATA:
+		rc = oplus_cam_sensor_driver_cmd(s_ctrl, arg);
 		break;
 #endif
 	default:

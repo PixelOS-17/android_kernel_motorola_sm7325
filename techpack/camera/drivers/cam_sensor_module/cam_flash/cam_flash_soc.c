@@ -7,6 +7,9 @@
 #include <linux/of.h>
 #include <linux/of_gpio.h>
 #include "cam_flash_soc.h"
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+#include "oplus_cam_flash_dev.h"
+#endif
 #include "cam_res_mgr_api.h"
 #include <dt-bindings/msm-camera.h>
 #include "cam_mem_mgr_api.h"
@@ -342,6 +345,9 @@ int cam_flash_get_dt_data(struct cam_flash_ctrl *fctrl,
 			"cam_flash_get_pmic_source_info failed rc %d", rc);
 		goto free_soc_private;
 	}
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+	oplus_cam_flash_get_dt_data(fctrl, of_node);
+#endif
 	return rc;
 
 free_soc_private:

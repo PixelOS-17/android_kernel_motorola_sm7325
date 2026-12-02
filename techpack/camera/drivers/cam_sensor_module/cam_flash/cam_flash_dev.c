@@ -8,6 +8,9 @@
 #include "cam_flash_dev.h"
 #include "cam_flash_soc.h"
 #include "cam_flash_core.h"
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+#include "oplus_cam_flash_dev.h"
+#endif
 #include "cam_common_util.h"
 #include "camera_main.h"
 #ifdef CONFIG_CAMERA_FLASH_PWM
@@ -590,6 +593,9 @@ static int cam_flash_component_bind(struct device *dev,
 	mutex_init(&(fctrl->flash_mutex));
 
 	fctrl->flash_state = CAM_FLASH_STATE_INIT;
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+	oplus_cam_flash_proc_init(fctrl);
+#endif
 	CAM_DBG(CAM_FLASH, "Component bound successfully");
 #ifdef CONFIG_CAMERA_FLASH_PWM
 	pm6125_flash_control_create_device(&pdev->dev);
@@ -626,6 +632,9 @@ static void cam_flash_component_unbind(struct device *dev,
 		return;
 	}
 
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+	oplus_cam_flash_proc_remove(fctrl);
+#endif
 	mutex_lock(&fctrl->flash_mutex);
 	cam_flash_shutdown(fctrl);
 	mutex_unlock(&fctrl->flash_mutex);

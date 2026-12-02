@@ -1190,6 +1190,7 @@ int cam_lrme_hw_mgr_deinit(void)
 	mutex_destroy(&g_lrme_hw_mgr.hw_mgr_mutex);
 	mutex_destroy(&g_lrme_hw_mgr.free_req_lock);
 	debugfs_remove_recursive(g_lrme_hw_mgr.debugfs_entry.dentry);
+	g_lrme_hw_mgr.debugfs_entry.dentry = NULL;
 	memset(&g_lrme_hw_mgr, 0x0, sizeof(g_lrme_hw_mgr));
 
 	return 0;

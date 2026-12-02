@@ -414,7 +414,7 @@ static int cam_cci_create_debugfs_entry(struct cci_device *cci_dev)
 
 	if (!debugfs_root) {
 		dbgfileptr = debugfs_create_dir("cam_cci", NULL);
-		if (!dbgfileptr) {
+		if (IS_ERR_OR_NULL(dbgfileptr)) {
 			CAM_ERR(CAM_CCI, "debugfs directory creation fail");
 			rc = -ENOENT;
 			goto end;
@@ -552,6 +552,7 @@ static void cam_cci_component_unbind(struct device *dev,
 
 	cam_cpas_unregister_client(cci_dev->cpas_handle);
 	debugfs_remove_recursive(debugfs_root);
+	debugfs_root = NULL;
 	cam_cci_soc_remove(pdev, cci_dev);
 	rc = cam_unregister_subdev(&(cci_dev->v4l2_dev_str));
 	if (rc < 0)

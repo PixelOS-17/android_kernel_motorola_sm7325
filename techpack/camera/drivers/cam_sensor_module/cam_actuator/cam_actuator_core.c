@@ -169,6 +169,16 @@ static int32_t cam_actuator_i2c_modes_util(
 	int32_t rc = 0;
 	uint32_t i, size;
 
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+	/* oplus actuator bins send reg 0x0204 data byte-swapped (5.4 _oem util) */
+	if (i2c_list->i2c_settings.size &&
+		i2c_list->i2c_settings.reg_setting[0].reg_addr == 0x0204) {
+		uint32_t d = i2c_list->i2c_settings.reg_setting[0].reg_data;
+
+		i2c_list->i2c_settings.reg_setting[0].reg_data =
+			((d & 0xFF) << 8) | ((d & 0xFF00) >> 8);
+	}
+#endif
 	if (i2c_list->op_code == CAM_SENSOR_I2C_WRITE_RANDOM) {
 		// if meet cci fail, retry 5 times, each time dealy 1.5ms.
 		for (i = 0; i < 5; i++) {

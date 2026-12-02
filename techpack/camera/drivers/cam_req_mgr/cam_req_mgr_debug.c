@@ -143,6 +143,7 @@ end:
 int cam_req_mgr_debug_unregister(void)
 {
 	debugfs_remove_recursive(debugfs_root);
+	debugfs_root = NULL;
 	return 0;
 }
 

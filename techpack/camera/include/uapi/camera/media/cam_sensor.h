@@ -138,6 +138,8 @@ struct cam_cmd_ois_info {
 	__u8                  cmd_type;
 	__u8                  ois_fw_flag;
 	__u8                  is_ois_calib;
+#ifndef OPLUS_FEATURE_CAMERA_COMMON
+	/* Motorola extension, not in the oplus HAL's (stock QC) layout */
 	__u8                  ois_preprog_flag;
 	__u8                  ois_precoeff_flag;
 	__u8                  ois_postcalib_flag;
@@ -145,6 +147,7 @@ struct cam_cmd_ois_info {
 	__u8                  ois_fw_inc_addr;
 	__u8                  ois_fw_addr_type;
 	__u8                  ois_fw_data_type;
+#endif
 	char                  ois_name[MAX_OIS_NAME_SIZE];
 	struct cam_ois_opcode opcode;
 } __attribute__((packed));
@@ -515,7 +518,13 @@ struct cam_flash_query_cap_info {
 	__u32    max_duration_flash[CAM_FLASH_MAX_LED_TRIGGERS];
 	__u32    max_current_torch[CAM_FLASH_MAX_LED_TRIGGERS];
 	__u32    flash_type;
+#ifndef OPLUS_FEATURE_CAMERA_COMMON
 	__u32    flash_supplier;
+#endif
 } __attribute__ ((packed));
+
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+#include "oplus/media/oplus_cam_sensor.h"
+#endif
 
 #endif

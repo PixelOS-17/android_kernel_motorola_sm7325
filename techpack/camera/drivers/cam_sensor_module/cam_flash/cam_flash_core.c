@@ -665,6 +665,15 @@ static int cam_flash_high(
 	return rc;
 }
 
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+int cam_flash_on(struct cam_flash_ctrl *flash_ctrl,
+	struct cam_flash_frame_setting *flash_data, int mode)
+{
+	return mode ? cam_flash_high(flash_ctrl, flash_data) :
+		cam_flash_low(flash_ctrl, flash_data);
+}
+#endif
+
 static int cam_flash_duration(struct cam_flash_ctrl *fctrl,
 	struct cam_flash_frame_setting *flash_data)
 {
