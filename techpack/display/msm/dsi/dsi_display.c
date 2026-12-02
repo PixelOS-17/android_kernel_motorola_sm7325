@@ -275,6 +275,23 @@ int dsi_display_set_backlight(struct drm_connector *connector,
 	DSI_DEBUG("bl_scale = %u, bl_scale_sv = %u, bl_lvl = %u\n",
 		bl_scale, bl_scale_sv, (u32)bl_temp);
 
+	/*
+	 * oplus panels (e.g. ams662zs01) leave display-on out of the on
+	 * sequence and send it with the first backlight level instead.
+	 */
+	if (panel->need_power_on_backlight && bl_temp) {
+		panel->need_power_on_backlight = false;
+		rc = dsi_display_clk_ctrl(dsi_display->dsi_clk_handle,
+				DSI_CORE_CLK, DSI_CLK_ON);
+		if (!rc) {
+			rc = dsi_panel_post_on_backlight(panel);
+			if (rc)
+				DSI_ERR("failed to send post-on-backlight cmds, rc=%d\n", rc);
+			dsi_display_clk_ctrl(dsi_display->dsi_clk_handle,
+					DSI_CORE_CLK, DSI_CLK_OFF);
+		}
+	}
+
 	rc = dsi_panel_set_backlight(panel, (u32)bl_temp);
 	if (rc)
 		DSI_ERR("unable to set backlight\n");

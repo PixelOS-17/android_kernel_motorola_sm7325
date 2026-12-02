@@ -295,6 +295,7 @@ struct dsi_panel {
 	atomic_t esd_recovery_pending;
 
 	bool panel_initialized;
+	bool need_power_on_backlight;
 	bool te_using_watchdog_timer;
 	struct dsi_qsync_capabilities qsync_caps;
 	struct dsi_avr_capabilities avr_caps;
@@ -405,6 +406,7 @@ int dsi_panel_unprepare(struct dsi_panel *panel);
 int dsi_panel_post_unprepare(struct dsi_panel *panel);
 
 int dsi_panel_set_backlight(struct dsi_panel *panel, u32 bl_lvl);
+int dsi_panel_post_on_backlight(struct dsi_panel *panel);
 
 int dsi_panel_update_pps(struct dsi_panel *panel);
 

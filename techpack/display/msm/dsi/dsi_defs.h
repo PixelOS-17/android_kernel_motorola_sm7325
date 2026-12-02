@@ -300,6 +300,8 @@ enum dsi_cmd_set_type {
 	DSI_CMD_SET_QSYNC_ON,
 	DSI_CMD_SET_QSYNC_OFF,
 	DSI_CMD_SET_CALIBRATION_DATA,
+	/* oplus: display on, sent with the first backlight level after panel on */
+	DSI_CMD_SET_POST_ON_BACKLIGHT,
 	DSI_CMD_SET_MAX
 };
 
