@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config NFC_QTI_I2C
+	bool "QTI NCI based NFC I2C Slave Driver for SNxxx"
+	depends on I2C && GPIOLIB && OF
+	depends on !NFC_I2C
+	help
+	  This enables the NFC driver for SNxxx based devices.
+	  This is for I2C connected version. NCI protocol logic
+	  resides in the usermode and it has no other NFC dependencies.
+	  Creates /dev/nq-nci.
+
+	  If unsure, say N.

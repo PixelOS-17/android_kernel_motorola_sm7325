@@ -20,3 +20,7 @@ obj-$(CONFIG_NFC_ST95HF)	+= st95hf/
 obj-$(CONFIG_NFC_VIRTUAL_NCI)	+= virtual_ncidev.o
 
 # Downstream vendor drivers
+
+# porsche: QTI SN1xx driver and oplus chipset info (from 5.4)
+obj-$(CONFIG_NFC_QTI_I2C)	+= qti/
+obj-$(CONFIG_OPLUS_NFC)		+= oplus_nfc/

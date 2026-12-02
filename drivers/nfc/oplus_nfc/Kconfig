@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config OPLUS_NFC
+	bool "OPLUS NFC chipset info (/proc/oplus_nfc/chipset)"
+	depends on OF && PROC_FS
+	help
+	  Reads the NFC chipset name from the "oplus-nfc-chipset" DT node
+	  and exposes it in /proc/oplus_nfc/chipset.
