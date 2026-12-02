@@ -1508,6 +1508,8 @@ static int dsi_panel_parse_dyn_clk_list(struct dsi_display_mode *mode,
 	bit_clk_list->count = utils->count_u32_elems(utils->data, "qcom,dsi-dyn-clk-list");
 	if (bit_clk_list->count < 1 || bit_clk_list->count > 100) {
 		DSI_ERR("invalid number of bit clock values, must be between 1 and 100\n");
+		/* count holds the negative errno here; rates was never allocated */
+		bit_clk_list->count = 0;
 		return -EINVAL;
 	}
 
@@ -4761,7 +4763,11 @@ int dsi_panel_get_mode(struct dsi_panel *panel,
 		}
 
 		if (panel->dyn_clk_caps.dyn_clk_support) {
+			/* 5.4-era DTs list the rates once in the panel node */
+			if (utils->count_u32_elems(child_np, "qcom,dsi-dyn-clk-list") <= 0)
+				utils->data = utils_data;
 			rc = dsi_panel_parse_dyn_clk_list(mode, utils);
+			utils->data = child_np;
 			if (rc)
 				DSI_ERR("failed to parse dynamic clk rates, rc=%d\n", rc);
 		}
