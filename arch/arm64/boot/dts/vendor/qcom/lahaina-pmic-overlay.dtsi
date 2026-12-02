@@ -58,7 +58,7 @@
 	#size-cells = <0>;
 	status = "ok";
 
-	pm8008i_8: pm8008i@8 {
+	pm8008i@8 {
 		compatible = "qcom,i2c-pmic";
 		reg = <0x8>;
 		#address-cells = <1>;
@@ -82,7 +82,7 @@
 		};
 	};
 
-	pm8008i_9: pm8008i@9 {
+	pm8008i@9 {
 		compatible = "qcom,i2c-pmic";
 		reg = <0x9>;
 		#address-cells = <1>;
@@ -104,8 +104,8 @@
 				reg = <0x4000>;
 				regulator-name = "pm8008i_l1";
 				regulator-min-microvolt = <1000000>;
-				regulator-max-microvolt = <1104000>;
-				qcom,min-dropout-voltage = <224000>;
+				regulator-max-microvolt = <1200000>;
+				qcom,min-dropout-voltage = <100000>;
 				qcom,hpm-min-load = <0>;
 			};
 
@@ -165,7 +165,7 @@
 		};
 	};
 
-	pm8008j_c: pm8008j@c {
+	pm8008j@c {
 		compatible = "qcom,i2c-pmic";
 		reg = <0xc>;
 		#address-cells = <1>;
@@ -189,7 +189,7 @@
 		};
 	};
 
-	pm8008j_d: pm8008j@d {
+	pm8008j@d {
 		compatible = "qcom,i2c-pmic";
 		reg = <0xd>;
 		#address-cells = <1>;
