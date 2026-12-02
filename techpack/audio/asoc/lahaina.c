@@ -5664,7 +5664,6 @@ static int msm_mi2s_snd_startup(struct snd_pcm_substream *substream)
 	int ret = 0;
 	struct snd_soc_pcm_runtime *rtd = substream->private_data;
 	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
-	struct snd_soc_dai **codec_dais = &rtd->dais[rtd->dai_link->num_cpus];
 	/* Rx and Tx DAIs should use same clk index */
 	int index = (cpu_dai->id) / 2;
 	unsigned int fmt = SND_SOC_DAIFMT_CBC_CFC;
@@ -5672,7 +5671,6 @@ static int msm_mi2s_snd_startup(struct snd_pcm_substream *substream)
 	struct msm_asoc_mach_data *pdata = snd_soc_card_get_drvdata(card);
 	int sample_rate = 0;
 	u32 bit_per_sample = 0;
-	int i;
 
 	dev_dbg(rtd->card->dev,
 		"%s: substream = %s  stream = %d, dai name %s, dai ID %d\n",
@@ -5754,34 +5752,6 @@ static int msm_mi2s_snd_startup(struct snd_pcm_substream *substream)
 				}
 			}
 			atomic_inc(&(pdata->mi2s_gpio_ref_count[index]));
-		}
-
-		for(i = 0; i < rtd->dai_link->num_codecs; i++) {
-			ret = snd_soc_dai_set_fmt(codec_dais[i],
-				SND_SOC_DAIFMT_CBC_CFC | SND_SOC_DAIFMT_I2S);
-			if (ret) {
-				dev_err(rtd->card->dev, "%s: Failed to set codec fmt, error %d\n",
-					__func__, ret);
-				return ret;
-			}
-
-			ret = snd_soc_component_set_sysclk(codec_dais[i]->component, 0, 0,
-				Q6AFE_LPASS_IBIT_CLK_1_P536_MHZ,
-				SND_SOC_CLOCK_IN);
-			if (ret && ret != -ENOTSUPP) {
-				dev_err(rtd->card->dev, "%s: Failed to set codec sycclk, error %d\n",
-					__func__, ret);
-				return ret;
-			}
-
-			ret = snd_soc_dai_set_sysclk(codec_dais[i], 0,
-				Q6AFE_LPASS_IBIT_CLK_1_P536_MHZ,
-				SND_SOC_CLOCK_IN);
-			if (ret) {
-				dev_err(rtd->card->dev, "%s: Failed to set dai sycclk, error %d\n",
-					__func__, ret);
-				return ret;
-			}
 		}
 	}
 	if (!mi2s_intf_conf[index].msm_is_mi2s_master)
@@ -7263,6 +7233,55 @@ static struct snd_soc_dai_link msm_mi2s_be_dai_links[] = {
 	},
 };
 
+#if IS_ENABLED(CONFIG_SND_SOC_TFA98XX)
+/*
+ * oplus: the DT "oplus,speaker-pa" names the smart PA on the MI2S interface
+ * "oplus,mi2s-id" (tertiary by default); swap its codec into the MI2S link.
+ * The codec names carry the i2c bus and address of the tfa98xx nodes.
+ */
+SND_SOC_DAILINK_DEF(tfa98xx_tert_mi2s_rx_codecs,
+	DAILINK_COMP_ARRAY(COMP_CODEC("tfa98xx.4-0035", "tfa98xx-aif-4-35"),
+			   COMP_CODEC("tfa98xx.4-0034", "tfa98xx-aif-4-34")));
+
+SND_SOC_DAILINK_DEF(tfa98xx_quin_mi2s_rx_codecs,
+	DAILINK_COMP_ARRAY(COMP_CODEC("tfa98xx.0-0034", "tfa98xx-aif-0-34")));
+
+SND_SOC_DAILINK_DEF(tfa98xx_stereo_quin_mi2s_rx_codecs,
+	DAILINK_COMP_ARRAY(COMP_CODEC("tfa98xx.0-0034", "tfa98xx-aif-0-34"),
+			   COMP_CODEC("tfa98xx.0-0035", "tfa98xx-aif-0-35")));
+
+static void msm_mi2s_set_codecs(int be_id, struct snd_soc_dai_link_component *codecs,
+				int num_codecs)
+{
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(msm_mi2s_be_dai_links); i++) {
+		if (msm_mi2s_be_dai_links[i].id == be_id) {
+			msm_mi2s_be_dai_links[i].codecs = codecs;
+			msm_mi2s_be_dai_links[i].num_codecs = num_codecs;
+		}
+	}
+}
+
+static void exchange_mi2s_dai_config(const char *product_name, u32 mi2s_id)
+{
+	if (!strcmp(product_name, "nxp")) {
+		if (mi2s_id == 2)
+			msm_mi2s_set_codecs(MSM_BACKEND_DAI_TERTIARY_MI2S_RX,
+				tfa98xx_tert_mi2s_rx_codecs,
+				ARRAY_SIZE(tfa98xx_tert_mi2s_rx_codecs));
+		else if (mi2s_id == 4)
+			msm_mi2s_set_codecs(MSM_BACKEND_DAI_QUINARY_MI2S_RX,
+				tfa98xx_quin_mi2s_rx_codecs,
+				ARRAY_SIZE(tfa98xx_quin_mi2s_rx_codecs));
+	} else if (!strcmp(product_name, "nxp_stereo")) {
+		msm_mi2s_set_codecs(MSM_BACKEND_DAI_QUINARY_MI2S_RX,
+			tfa98xx_stereo_quin_mi2s_rx_codecs,
+			ARRAY_SIZE(tfa98xx_stereo_quin_mi2s_rx_codecs));
+	}
+}
+#endif /* CONFIG_SND_SOC_TFA98XX */
+
 #ifndef CONFIG_AUXPCM_DISABLE
 static struct snd_soc_dai_link msm_auxpcm_be_dai_links[] = {
 	/* Primary AUX PCM Backend DAI Links */
@@ -8054,9 +8073,28 @@ static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev)
 
 		rc = of_property_read_u32(dev->of_node, "qcom,mi2s-audio-intf",
 					  &mi2s_audio_intf);
-		if (rc)
+		if (rc) {
 			dev_dbg(dev, "%s: No DT match MI2S audio interface\n",
 				__func__);
+		} else if (mi2s_audio_intf) {
+#if IS_ENABLED(CONFIG_SND_SOC_TFA98XX)
+			const char *speaker_pa;
+			u32 mi2s_id = 2;
+
+			if (!of_property_read_string(dev->of_node,
+					"oplus,speaker-pa", &speaker_pa)) {
+				of_property_read_u32(dev->of_node,
+					"oplus,mi2s-id", &mi2s_id);
+				dev_info(dev, "%s: speaker pa %s on mi2s %u\n",
+					 __func__, speaker_pa, mi2s_id);
+				exchange_mi2s_dai_config(speaker_pa, mi2s_id);
+			}
+#endif
+			memcpy(msm_lahaina_dai_links + total_links,
+				msm_mi2s_be_dai_links,
+				sizeof(msm_mi2s_be_dai_links));
+			total_links += ARRAY_SIZE(msm_mi2s_be_dai_links);
+		}
 #ifndef CONFIG_AUXPCM_DISABLE
 		rc = of_property_read_u32(dev->of_node,
 					  "qcom,auxpcm-audio-intf",
