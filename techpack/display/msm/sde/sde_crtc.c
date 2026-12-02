@@ -51,6 +51,10 @@
 #include "sde_vm.h"
 #include "dsi_display.h"
 
+#if IS_ENABLED(CONFIG_OPLUS_FINGERPRINT_COMMON)
+void oplus_fp_notify_ui_ready(int ready);
+#endif
+
 #define SDE_PSTATES_MAX (SDE_STAGE_MAX * 4)
 #define SDE_MULTIRECT_PLANE_MAX (SDE_STAGE_MAX * 2)
 
@@ -3331,6 +3335,24 @@ void sde_crtc_complete_commit(struct drm_crtc *crtc,
 		sde_crtc_event_notify(crtc, DRM_EVENT_CRTC_POWER, &power_on, sizeof(u32));
 
 	sde_core_perf_crtc_update(crtc, 0, false);
+
+#if IS_ENABLED(CONFIG_OPLUS_FINGERPRINT_COMMON)
+	/* 5.4 sent MSM_DRM_ONSCREENFINGERPRINT_EVENT here when the pressed icon changed */
+	if (old_state && to_sde_crtc_state(old_state)->fod_layer !=
+			to_sde_crtc_state(crtc->state)->fod_layer) {
+		bool ready = to_sde_crtc_state(crtc->state)->fod_layer;
+
+		/* like 5.4 for this panel: let the icon frame scan out first */
+		if (ready) {
+			u32 vblank = drm_crtc_vblank_count(crtc);
+
+			wait_event_timeout(*drm_crtc_vblank_waitqueue(crtc),
+					vblank != drm_crtc_vblank_count(crtc),
+					msecs_to_jiffies(34));
+		}
+		oplus_fp_notify_ui_ready(ready);
+	}
+#endif
 }
 
 /**
@@ -6174,6 +6196,12 @@ sde_crtc_fod_atomic_check(struct sde_crtc_state *cstate,
 	}
 
 	cstate->fod_dim_alpha = alpha;
+	cstate->fod_layer = fod_plane_idx != cnt;
+	/* the oplus composer marks the pressed icon with PLANE_CUST = 2 */
+	for (plane_idx = 0; plane_idx < cnt && !cstate->fod_layer; plane_idx++)
+		cstate->fod_layer = sde_plane_get_property(
+				pstates[plane_idx].sde_pstate,
+				PLANE_PROP_CUSTOM) == 2;
 
 	for (plane_idx = 0; plane_idx < cnt; plane_idx++) {
 		if (plane_idx == fod_plane_idx)
