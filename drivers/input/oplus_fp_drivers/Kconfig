@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# OPLUS fingerprint drivers (ported from the porsche 5.4 kernel): fp_common
+# (/proc/fp_id), Goodix optical (/dev/goodix_fp) and JIIOV optical (/dev/jiiov_fp)
+menuconfig OPLUS_FINGERPRINT
+	bool "OPLUS fingerprint"
+	depends on SPI_MASTER
+	help
+	  Say Y here to enable OPLUS fingerprint support
+
+if OPLUS_FINGERPRINT
+
+config OPLUS_FINGERPRINT_COMMON
+	bool "Fingerprint common (/proc/fp_id, /proc/lcd_type)"
+
+config OPLUS_FINGERPRINT_QCOM
+	bool "Fingerprint base on QCOM"
+
+config OPLUS_FINGERPRINT_GOODIX
+	bool "Fingerprint base on goodix capacitive chip"
+	depends on OPLUS_FINGERPRINT_COMMON
+
+config OPLUS_FINGERPRINT_GOODIX_OPTICAL
+	bool "Fingerprint base on goodix optical chip"
+	depends on OPLUS_FINGERPRINT_COMMON
+
+config OPLUS_FINGERPRINT_JIIOV_OPTICAL
+	bool "Fingerprint base on jiiov optical chip"
+	depends on OPLUS_FINGERPRINT_COMMON
+
+endif #OPLUS_FINGERPRINT
