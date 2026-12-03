@@ -1624,3 +1624,35 @@ config SERIAL_MCTRL_GPIO
 	tristate
 
 source "drivers/tty/serial/pkvm-pl011/Kconfig"
+
+config SERIAL_EARLYCON_RAMOOPS
+	bool "Early console into a ramoops zone"
+	depends on SERIAL_CORE
+	select SERIAL_EARLYCON
+	help
+	  Boot console for devices without a UART: writes the kernel log
+	  into a ramoops zone (earlycon=ramoops,<addr>[,<size>]) so that it
+	  can be read from /sys/fs/pstore after a warm reset.
+
+config SERIAL_SAMSUNG_UARTS_4
+	bool
+	depends on SERIAL_SAMSUNG
+	default y if !(CPU_S3C2410 || CPU_S3C2412 || CPU_S3C2440 || CPU_S3C2442)
+	help
+	  Internal node for the common case of 4 Samsung compatible UARTs
+
+config SERIAL_MSM_GENI
+    tristate "MSM on-chip GENI HW based serial port support"
+    depends on ARCH_QCOM
+    depends on QCOM_GENI_SE
+
+config SERIAL_MSM_GENI_HALF_SAMPLING
+    bool "Changes clock divider which impacts sampling rate for QUP HW ver greater than 2.5.0"
+    depends on SERIAL_MSM_GENI
+    help
+      Clock divider value should be doubled for QUP hardware version
+      greater than 2.5.0.
+      As earlycon can not have HW version awareness, decision is taken
+      based on the configuration.
+
+

@@ -102,3 +102,15 @@ obj-$(CONFIG_KGDB_SERIAL_CONSOLE) += kgdboc.o
 obj-$(CONFIG_SERIAL_NUVOTON_MA35D1) += ma35d1_serial.o
 
 obj-$(CONFIG_SERIAL_PKVM_PL011) += pkvm-pl011/
+
+# Downstream vendor drivers
+obj-$(CONFIG_SERIAL_CORE) += serial_core.o
+obj-$(CONFIG_SERIAL_EARLYCON_RAMOOPS) += earlycon-ramoops.o
+obj-$(CONFIG_SERIAL_8250) += 8250/
+obj-$(CONFIG_SERIAL_AMBA_PL011) += amba-pl011.o
+obj-$(CONFIG_SERIAL_SAMSUNG) += samsung_tty.o
+obj-$(CONFIG_SERIAL_QCOM_GENI) += qcom_geni_serial.o
+CFLAGS_msm_geni_serial.o := -D__DISABLE_TRACE_MMIO__
+obj-$(CONFIG_SERIAL_MSM_GENI) += msm_geni_serial.o
+obj-$(CONFIG_SERIAL_TEGRA_TCU) += tegra-tcu.o
+obj-$(CONFIG_SERIAL_SPRD) += sprd_serial.o
