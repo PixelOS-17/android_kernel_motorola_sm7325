@@ -371,12 +371,10 @@ static int adc_tm5_get_temp(struct thermal_zone_device *tz, int *temp)
 	if (!channel || !channel->iio)
 		return -EINVAL;
 
+	/* 6.18 returns 0 on success here, not IIO_VAL_INT */
 	ret = iio_read_channel_processed(channel->iio, temp);
 	if (ret < 0)
 		return ret;
-
-	if (ret != IIO_VAL_INT)
-		return -EINVAL;
 
 	return 0;
 }
