@@ -151,5 +151,17 @@ source "sound/soc/sdw_utils/Kconfig"
 # generic frame-work
 source "sound/soc/generic/Kconfig"
 
-endif	# SND_SOC
 
+config AUDIO_QGKI
+	bool "Audio QGKI support"
+	help
+	  Qualcomm extensions to the ALSA and ASoC core that the APR audio
+	  techpack and the Android 11 audio HAL rely on (card online state,
+	  'U' and compat ioctls, hostless and dynamic DPCM links, compress
+	  offload extensions), as in the 5.4 vendor kernel.
+
+# All the supported SoCs
+
+source "techpack/audio/Kconfig"
+
+endif	# SND_SOC

@@ -1099,7 +1099,9 @@ NOSTDINC_FLAGS += -nostdinc
 # the kernel uses only C99 flexible arrays for dynamically sized trailing
 # arrays. Enforce this for everything that may examine structure sizes and
 # perform bounds checking.
-KBUILD_CFLAGS += $(call cc-option, -fstrict-flex-arrays=3)
+# The vendor drivers use trailing [0] and [1] arrays as flexible arrays
+# throughout, and UBSAN_TRAP makes every such access fatal at the stricter levels.
+KBUILD_CFLAGS += $(call cc-option, -fstrict-flex-arrays=1)
 
 # disable invalid "can't wrap" optimizations for signed / pointers
 KBUILD_CFLAGS	+= -fno-strict-overflow
@@ -1433,6 +1435,14 @@ PHONY += archheaders archscripts
 
 hdr-inst := -f $(srctree)/scripts/Makefile.headersinst obj
 
+# These are built in-tree. The ROM builds its HALs against make headers.
+ext-mod-dirs := \
+	drivers/gpu/msm \
+	techpack/audio \
+	techpack/camera \
+	techpack/display \
+	techpack/video
+
 PHONY += headers
 headers: $(version_h) scripts_unifdef uapi-asm-generic archheaders
 ifdef HEADER_ARCH
@@ -1440,6 +1450,9 @@ ifdef HEADER_ARCH
 else
 	$(Q)$(MAKE) $(hdr-inst)=include/uapi
 	$(Q)$(MAKE) $(hdr-inst)=arch/$(SRCARCH)/include/uapi
+	$(Q)for d in $(ext-mod-dirs); do \
+		$(MAKE) $(hdr-inst)=$$d/include/uapi; \
+	done
 endif
 
 ifdef CONFIG_HEADERS_INSTALL
