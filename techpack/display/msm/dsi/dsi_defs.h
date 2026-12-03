@@ -315,6 +315,9 @@ enum dsi_cmd_set_type {
 	/* oplus: AOD brightness, picked by the ambient light (aod_light_mode_set) */
 	DSI_CMD_SET_AOD_HIGH_LIGHT_MODE,
 	DSI_CMD_SET_AOD_LOW_LIGHT_MODE,
+	/* oplus: panel oscillator rates, picked by the composer (dynamic_osc_clock) */
+	DSI_CMD_SET_OSC_CLK_MODE0,
+	DSI_CMD_SET_OSC_CLK_MODE1,
 	DSI_CMD_SET_MAX
 };
 

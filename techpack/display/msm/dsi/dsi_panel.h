@@ -331,6 +331,8 @@ struct dsi_panel {
 	/* oplus: panel in HBM for the fingerprint / for sunlight (PANEL_IOCTL_SET_HBM) */
 	bool fp_hbm;
 	bool hbm_mode;
+	/* oplus: oplus,mdss-dsi-osc-clk-mode0/1-rate */
+	u32 osc_clk_rate[2];
 	struct dsi_panel_calib_data calib_data;
 	struct dsi_panel_i2c_config i2c_config;
 };
@@ -413,6 +415,8 @@ int dsi_panel_set_aod_light_mode(struct dsi_panel *panel, u32 mode);
 int dsi_panel_set_fp_hbm(struct dsi_panel *panel, bool enable);
 
 int dsi_panel_set_hbm_mode(struct dsi_panel *panel, bool enable);
+
+int dsi_panel_set_osc_clk(struct dsi_panel *panel, u32 rate);
 
 int dsi_panel_prepare(struct dsi_panel *panel);
 

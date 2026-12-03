@@ -2022,6 +2022,8 @@ const char *cmd_set_prop_map[DSI_CMD_SET_MAX] = {
 	"qcom,mdss-dsi-aod-hbm-off-command",
 	"qcom,mdss-dsi-aod-high-mode-command",
 	"qcom,mdss-dsi-aod-low-mode-command",
+	"qcom,mdss-dsi-osc-clk-mode0-command",
+	"qcom,mdss-dsi-osc-clk-mode1-command",
 };
 
 const char *cmd_set_state_map[DSI_CMD_SET_MAX] = {
@@ -2061,6 +2063,8 @@ const char *cmd_set_state_map[DSI_CMD_SET_MAX] = {
 	"qcom,mdss-dsi-aod-hbm-off-command-state",
 	"qcom,mdss-dsi-aod-high-mode-command-state",
 	"qcom,mdss-dsi-aod-low-mode-command-state",
+	"qcom,mdss-dsi-osc-clk-mode0-command-state",
+	"qcom,mdss-dsi-osc-clk-mode1-command-state",
 };
 
 int dsi_panel_get_cmd_pkt_count(const char *data, u32 length, u32 *cnt)
@@ -2741,9 +2745,6 @@ static int dsi_panel_parse_bl_config(struct dsi_panel *panel)
 
 	panel->bl_config.bl_inverted_dbv = utils->read_bool(utils->data,
 		"qcom,mdss-dsi-bl-inverted-dbv");
-
-	/*
-	 */
 
 	/*
 	 * The oplus 5.4 kernel patched mipi_dsi_dcs_set_display_brightness()
@@ -4357,6 +4358,10 @@ struct dsi_panel *dsi_panel_get(struct device *parent,
 
 	dsi_panel_parse_fod_dim_lut(panel, &panel->utils);
 	panel->aod_light_mode = 1;
+	utils->read_u32(utils->data, "oplus,mdss-dsi-osc-clk-mode0-rate",
+			&panel->osc_clk_rate[0]);
+	utils->read_u32(utils->data, "oplus,mdss-dsi-osc-clk-mode1-rate",
+			&panel->osc_clk_rate[1]);
 
 	rc = dsi_panel_vreg_get(panel);
 	if (rc) {
@@ -5072,6 +5077,29 @@ int dsi_panel_set_aod_light_mode(struct dsi_panel *panel, u32 mode)
 	panel->aod_light_mode = mode;
 	if (panel->panel_initialized && dsi_panel_in_lp(panel) && !panel->fp_hbm)
 		rc = dsi_panel_send_aod_light_mode(panel);
+	mutex_unlock(&panel->panel_lock);
+
+	return rc;
+}
+
+/* oplus: send the osc-clk-mode set matching rate, for dynamic_osc_clock */
+int dsi_panel_set_osc_clk(struct dsi_panel *panel, u32 rate)
+{
+	enum dsi_cmd_set_type type;
+	int rc = -EINVAL;
+
+	if (rate && rate == panel->osc_clk_rate[0]) {
+		type = DSI_CMD_SET_OSC_CLK_MODE0;
+	} else if (rate && rate == panel->osc_clk_rate[1]) {
+		type = DSI_CMD_SET_OSC_CLK_MODE1;
+	} else {
+		DSI_ERR("[%s] unsupported osc clk rate %u\n", panel->name, rate);
+		return -EINVAL;
+	}
+
+	mutex_lock(&panel->panel_lock);
+	if (panel->panel_initialized)
+		rc = dsi_panel_tx_cmd_set(panel, type);
 	mutex_unlock(&panel->panel_lock);
 
 	return rc;
