@@ -305,6 +305,8 @@ enum dsi_cmd_set_type {
 	/* oplus: enter/leave the panel HBM mode around bl-normal-max-level */
 	DSI_CMD_SET_HBM_ENTER_SWITCH,
 	DSI_CMD_SET_HBM_EXIT_SWITCH,
+	/* oplus: ams662zs01 per-fps panel setup, 90Hz has no timing-switch set */
+	DSI_CMD_SET_FPS_SWITCH,
 	DSI_CMD_SET_MAX
 };
 

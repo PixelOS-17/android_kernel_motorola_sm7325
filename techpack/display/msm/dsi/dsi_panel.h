@@ -254,6 +254,8 @@ struct brightness_alpha_pair {
 };
 
 struct dsi_panel {
+	/* refresh rate of the last DMS switch, for DSI_CMD_SET_FPS_SWITCH */
+	u32 last_fps;
 	const char *name;
 	const char *type;
 	struct device_node *panel_of_node;

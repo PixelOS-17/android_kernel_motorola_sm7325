@@ -2006,6 +2006,7 @@ const char *cmd_set_prop_map[DSI_CMD_SET_MAX] = {
 	"qcom,mdss-dsi-post-on-backlight",
 	"qcom,mdss-dsi-hbm-enter-switch-command",
 	"qcom,mdss-dsi-hbm-exit-switch-command",
+	"qcom,mdss-dsi-fps-switch-command",
 };
 
 const char *cmd_set_state_map[DSI_CMD_SET_MAX] = {
@@ -2038,6 +2039,7 @@ const char *cmd_set_state_map[DSI_CMD_SET_MAX] = {
 	"qcom,mdss-dsi-post-on-backlight-state",
 	"qcom,mdss-dsi-hbm-enter-switch-command-state",
 	"qcom,mdss-dsi-hbm-exit-switch-command-state",
+	"qcom,mdss-dsi-fps-switch-command-state",
 };
 
 int dsi_panel_get_cmd_pkt_count(const char *data, u32 length, u32 *cnt)
@@ -5399,6 +5401,7 @@ int dsi_panel_switch_cmd_mode_in(struct dsi_panel *panel)
 int dsi_panel_switch(struct dsi_panel *panel)
 {
 	int rc = 0;
+	u32 fps;
 
 	if (!panel) {
 		DSI_ERR("Invalid params\n");
@@ -5411,6 +5414,19 @@ int dsi_panel_switch(struct dsi_panel *panel)
 	if (rc)
 		DSI_ERR("[%s] failed to send DSI_CMD_SET_TIMING_SWITCH cmds, rc=%d\n",
 		       panel->name, rc);
+
+	/*
+	 * oplus (5.4 dsi_panel_fps_change()): the ams662zs01 90Hz setup only
+	 * lives in the fps-switch set, send it when entering or leaving 90Hz.
+	 */
+	fps = panel->cur_mode->timing.refresh_rate;
+	if (fps == 90 || panel->last_fps == 90) {
+		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_FPS_SWITCH);
+		if (rc)
+			DSI_ERR("[%s] failed to send DSI_CMD_SET_FPS_SWITCH cmds, rc=%d\n",
+			       panel->name, rc);
+	}
+	panel->last_fps = fps;
 
 	mutex_unlock(&panel->panel_lock);
 
