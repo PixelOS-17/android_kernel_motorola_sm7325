@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
  * Copyright (C) 2020 The Linux Foundation. All rights reserved.
+ * Copyright (c) 2021,2023 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
-#include <linux/cleanup.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/slab.h>
@@ -11,6 +11,9 @@
 #include <linux/workqueue.h>
 
 #include "pdr_internal.h"
+#include "../../remoteproc/qcom_common.h"
+
+#define PDR_IND_NOTIF_TIMEOUT CONFIG_PDR_INDICATION_NOTIF_TIMEOUT
 
 struct pdr_service {
 	char service_name[SERVREG_NAME_LENGTH + 1];
@@ -27,6 +30,7 @@ struct pdr_service {
 	bool need_notifier_register;
 	bool need_notifier_remove;
 	bool need_locator_lookup;
+	bool need_service_lookup;
 	bool service_connected;
 
 	struct list_head node;
@@ -68,7 +72,11 @@ struct pdr_list_node {
 	u16 transaction_id;
 	struct pdr_service *pds;
 	struct list_head node;
+	struct timer_list timer;
 };
+
+static const char * const ind_notif_timeout_msg =
+	"PDR: Indication notifier %s, state: 0x%x, trans-id: %d\n taking too long";
 
 static int pdr_locator_new_server(struct qmi_handle *qmi,
 				  struct qmi_service *svc)
@@ -265,23 +273,45 @@ static int pdr_send_indack_msg(struct pdr_handle *pdr, struct pdr_service *pds,
 	return ret;
 }
 
+static void ind_notif_timeout_handler(struct timer_list *t)
+{
+	struct pdr_list_node *ind = timer_container_of(ind, t, timer);
+	struct pdr_service *pds = ind->pds;
+
+	if (IS_ENABLED(CONFIG_QCOM_PANIC_ON_PDR_NOTIF_TIMEOUT) &&
+	    system_state != SYSTEM_RESTART &&
+	    system_state != SYSTEM_POWER_OFF &&
+	    system_state != SYSTEM_HALT &&
+	    !qcom_device_shutdown_in_progress)
+		panic(ind_notif_timeout_msg, pds->service_path, pds->state, ind->transaction_id);
+	else
+		WARN(1, ind_notif_timeout_msg, pds->service_path, pds->state, ind->transaction_id);
+}
+
 static void pdr_indack_work(struct work_struct *work)
 {
 	struct pdr_handle *pdr = container_of(work, struct pdr_handle,
 					      indack_work);
 	struct pdr_list_node *ind, *tmp;
 	struct pdr_service *pds;
+	unsigned long timeout;
 
 	list_for_each_entry_safe(ind, tmp, &pdr->indack_list, node) {
 		pds = ind->pds;
 
 		mutex_lock(&pdr->status_lock);
 		pds->state = ind->curr_state;
+		timeout = jiffies + msecs_to_jiffies(PDR_IND_NOTIF_TIMEOUT);
+		mod_timer(&ind->timer, timeout);
 		pdr->status(pds->state, pds->service_path, pdr->priv);
+		timer_delete_sync(&ind->timer);
 		mutex_unlock(&pdr->status_lock);
 
 		/* Ack the indication after clients release the PD resources */
 		pdr_send_indack_msg(pdr, pds, ind->transaction_id);
+
+		pr_info("PDR: Indication ack sent to %s, state: 0x%x, trans-id: %d\n",
+			pds->service_path, pds->state, ind->transaction_id);
 
 		mutex_lock(&pdr->list_lock);
 		list_del(&ind->node);
@@ -330,6 +360,7 @@ static void pdr_indication_cb(struct qmi_handle *qmi,
 	ind->curr_state = ind_msg->curr_state;
 	ind->pds = pds;
 
+	timer_setup(&ind->timer, ind_notif_timeout_handler, 0);
 	mutex_lock(&pdr->list_lock);
 	list_add_tail(&ind->node, &pdr->indack_list);
 	mutex_unlock(&pdr->list_lock);
@@ -391,13 +422,13 @@ static int pdr_get_domain_list(struct servreg_get_domain_list_req *req,
 
 static int pdr_locate_service(struct pdr_handle *pdr, struct pdr_service *pds)
 {
+	struct servreg_get_domain_list_resp *resp;
 	struct servreg_get_domain_list_req req;
 	struct servreg_location_entry *entry;
 	int domains_read = 0;
 	int ret, i;
 
-	struct servreg_get_domain_list_resp *resp __free(kfree) = kzalloc(sizeof(*resp),
-									  GFP_KERNEL);
+	resp = kzalloc(sizeof(*resp), GFP_KERNEL);
 	if (!resp)
 		return -ENOMEM;
 
@@ -410,7 +441,7 @@ static int pdr_locate_service(struct pdr_handle *pdr, struct pdr_service *pds)
 		req.domain_offset = domains_read;
 		ret = pdr_get_domain_list(&req, resp, pdr);
 		if (ret < 0)
-			return ret;
+			goto out;
 
 		for (i = 0; i < resp->domain_list_len; i++) {
 			entry = &resp->domain_list[i];
@@ -422,7 +453,17 @@ static int pdr_locate_service(struct pdr_handle *pdr, struct pdr_service *pds)
 				pds->service_data_valid = entry->service_data_valid;
 				pds->service_data = entry->service_data;
 				pds->instance = entry->instance;
-				return 0;
+				/*
+				 * Since, pdr client can also be interested in knowing
+				 * the status of service instead of PD status itself,
+				 * let's honour that and convert the relative service
+				 * path to its absolute service path by concatenating
+				 * it with service name.
+				 */
+				if (pds->need_service_lookup)
+					scnprintf(pds->service_path, sizeof(pds->service_path),
+					  "%s/%s", pds->service_path, pds->service_name);
+				goto out;
 			}
 		}
 
@@ -435,7 +476,8 @@ static int pdr_locate_service(struct pdr_handle *pdr, struct pdr_service *pds)
 
 		domains_read += resp->domain_list_len;
 	} while (domains_read < resp->total_domains);
-
+out:
+	kfree(resp);
 	return ret;
 }
 
@@ -443,8 +485,8 @@ static void pdr_notify_lookup_failure(struct pdr_handle *pdr,
 				      struct pdr_service *pds,
 				      int err)
 {
-	pr_err("PDR: service lookup for %s failed: %d\n",
-	       pds->service_name, err);
+	pr_err("PDR: service lookup for %s:%s failed: %d\n",
+		pds->service_path, pds->service_name, err);
 
 	if (err == -ENXIO)
 		return;
@@ -496,6 +538,49 @@ static void pdr_locator_work(struct work_struct *work)
 	mutex_unlock(&pdr->list_lock);
 }
 
+static struct pdr_service *pdr_lookup_common(struct pdr_handle *pdr,
+				   const char *service_name,
+				   const char *service_path)
+{
+	struct pdr_service *pds, *tmp;
+	int ret;
+
+	if (IS_ERR_OR_NULL(pdr))
+		return ERR_PTR(-EINVAL);
+
+	if (!service_name || strlen(service_name) > SERVREG_NAME_LENGTH ||
+	    !service_path || strlen(service_path) > SERVREG_NAME_LENGTH)
+		return ERR_PTR(-EINVAL);
+
+	pds = kzalloc(sizeof(*pds), GFP_KERNEL);
+	if (!pds)
+		return ERR_PTR(-ENOMEM);
+
+	pds->service = SERVREG_NOTIFIER_SERVICE;
+	strscpy(pds->service_name, service_name, sizeof(pds->service_name));
+	strscpy(pds->service_path, service_path, sizeof(pds->service_path));
+	pds->need_locator_lookup = true;
+	pds->need_service_lookup = false;
+
+	mutex_lock(&pdr->list_lock);
+	list_for_each_entry(tmp, &pdr->lookups, node) {
+		if (strcmp(tmp->service_path, service_path))
+			continue;
+
+		mutex_unlock(&pdr->list_lock);
+		ret = -EALREADY;
+		goto err;
+	}
+
+	list_add(&pds->node, &pdr->lookups);
+	mutex_unlock(&pdr->list_lock);
+
+	return pds;
+err:
+	kfree(pds);
+	return ERR_PTR(ret);
+}
+
 /**
  * pdr_add_lookup() - register a tracking request for a PD
  * @pdr:		PDR client handle
@@ -511,41 +596,44 @@ struct pdr_service *pdr_add_lookup(struct pdr_handle *pdr,
 				   const char *service_name,
 				   const char *service_path)
 {
-	struct pdr_service *tmp;
+	struct pdr_service *pds;
 
-	if (IS_ERR_OR_NULL(pdr))
-		return ERR_PTR(-EINVAL);
+	pds = pdr_lookup_common(pdr, service_name, service_path);
+	if (!IS_ERR_OR_NULL(pds))
+		schedule_work(&pdr->locator_work);
 
-	if (!service_name || strlen(service_name) > SERVREG_NAME_LENGTH ||
-	    !service_path || strlen(service_path) > SERVREG_NAME_LENGTH)
-		return ERR_PTR(-EINVAL);
+	return pds;
+}
+EXPORT_SYMBOL(pdr_add_lookup);
 
-	struct pdr_service *pds __free(kfree) = kzalloc(sizeof(*pds), GFP_KERNEL);
-	if (!pds)
-		return ERR_PTR(-ENOMEM);
+/**
+ * pdr_add_service_lookup() - register a tracking request for a service running
+ *                            under pd.
+ * @pdr:		PDR client handle
+ * @service_name:	service name of the tracking request
+ * @service_path:	service path of the tracking request
+ *
+ * Registering a pdr lookup for service allows for tracking the life cycle
+ * service running under PD.
+ *
+ * Return: pdr_service object on success, ERR_PTR on failure. -EALREADY is
+ * returned if a lookup is already in progress for the given service path.
+ */
+struct pdr_service *pdr_add_service_lookup(struct pdr_handle *pdr,
+				   const char *service_name,
+				   const char *service_path)
+{
+	struct pdr_service *pds;
 
-	pds->service = SERVREG_NOTIFIER_SERVICE;
-	strscpy(pds->service_name, service_name, sizeof(pds->service_name));
-	strscpy(pds->service_path, service_path, sizeof(pds->service_path));
-	pds->need_locator_lookup = true;
-
-	mutex_lock(&pdr->list_lock);
-	list_for_each_entry(tmp, &pdr->lookups, node) {
-		if (strcmp(tmp->service_path, service_path))
-			continue;
-
-		mutex_unlock(&pdr->list_lock);
-		return ERR_PTR(-EALREADY);
+	pds = pdr_lookup_common(pdr, service_name, service_path);
+	if (!IS_ERR_OR_NULL(pds)) {
+		pds->need_service_lookup = true;
+		schedule_work(&pdr->locator_work);
 	}
 
-	list_add(&pds->node, &pdr->lookups);
-	mutex_unlock(&pdr->list_lock);
-
-	schedule_work(&pdr->locator_work);
-
-	return_ptr(pds);
+	return pds;
 }
-EXPORT_SYMBOL_GPL(pdr_add_lookup);
+EXPORT_SYMBOL_GPL(pdr_add_service_lookup);
 
 /**
  * pdr_restart_pd() - restart PD
@@ -566,6 +654,13 @@ int pdr_restart_pd(struct pdr_handle *pdr, struct pdr_service *pds)
 	int ret;
 
 	if (IS_ERR_OR_NULL(pdr) || IS_ERR_OR_NULL(pds))
+		return -EINVAL;
+
+	/*
+	 * Client does not do service restart instead it does
+	 * PD restart request.
+	 */
+	if (pds->need_service_lookup)
 		return -EINVAL;
 
 	mutex_lock(&pdr->list_lock);
@@ -625,7 +720,7 @@ int pdr_restart_pd(struct pdr_handle *pdr, struct pdr_service *pds)
 
 	return 0;
 }
-EXPORT_SYMBOL_GPL(pdr_restart_pd);
+EXPORT_SYMBOL(pdr_restart_pd);
 
 /**
  * pdr_handle_alloc() - initialize the PDR client handle
@@ -640,12 +735,13 @@ struct pdr_handle *pdr_handle_alloc(void (*status)(int state,
 						   char *service_path,
 						   void *priv), void *priv)
 {
+	struct pdr_handle *pdr;
 	int ret;
 
 	if (!status)
 		return ERR_PTR(-EINVAL);
 
-	struct pdr_handle *pdr __free(kfree) = kzalloc(sizeof(*pdr), GFP_KERNEL);
+	pdr = kzalloc(sizeof(*pdr), GFP_KERNEL);
 	if (!pdr)
 		return ERR_PTR(-ENOMEM);
 
@@ -664,8 +760,10 @@ struct pdr_handle *pdr_handle_alloc(void (*status)(int state,
 	INIT_WORK(&pdr->indack_work, pdr_indack_work);
 
 	pdr->notifier_wq = create_singlethread_workqueue("pdr_notifier_wq");
-	if (!pdr->notifier_wq)
-		return ERR_PTR(-ENOMEM);
+	if (!pdr->notifier_wq) {
+		ret = -ENOMEM;
+		goto free_pdr_handle;
+	}
 
 	pdr->indack_wq = alloc_ordered_workqueue("pdr_indack_wq", WQ_HIGHPRI);
 	if (!pdr->indack_wq) {
@@ -690,7 +788,7 @@ struct pdr_handle *pdr_handle_alloc(void (*status)(int state,
 	if (ret < 0)
 		goto release_qmi_handle;
 
-	return_ptr(pdr);
+	return pdr;
 
 release_qmi_handle:
 	qmi_handle_release(&pdr->locator_hdl);
@@ -698,10 +796,12 @@ destroy_indack:
 	destroy_workqueue(pdr->indack_wq);
 destroy_notifier:
 	destroy_workqueue(pdr->notifier_wq);
+free_pdr_handle:
+	kfree(pdr);
 
 	return ERR_PTR(ret);
 }
-EXPORT_SYMBOL_GPL(pdr_handle_alloc);
+EXPORT_SYMBOL(pdr_handle_alloc);
 
 /**
  * pdr_handle_release() - release the PDR client handle
@@ -735,7 +835,7 @@ void pdr_handle_release(struct pdr_handle *pdr)
 
 	kfree(pdr);
 }
-EXPORT_SYMBOL_GPL(pdr_handle_release);
+EXPORT_SYMBOL(pdr_handle_release);
 
 MODULE_LICENSE("GPL v2");
 MODULE_DESCRIPTION("Qualcomm Protection Domain Restart helpers");
