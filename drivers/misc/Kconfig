@@ -687,4 +687,22 @@ source "drivers/misc/mchp_pci1xxxx/Kconfig"
 source "drivers/misc/keba/Kconfig"
 source "drivers/misc/amd-sbi/Kconfig"
 source "drivers/misc/rp1/Kconfig"
+
+config QSEECOM
+	tristate "QTI Secure Execution Environment Communicator"
+	depends on QCOM_SCM && QTEE_SHM_BRIDGE
+	help
+	  The QTI Secure Execution Environment Communicator (/dev/qseecom)
+	  lets userspace load and talk to trusted applications in QSEE,
+	  e.g. the Keymaster TA behind the stock Keymaster HAL. It also
+	  provides the qseecom kernel API through QSEECOM_PROXY.
+
+config QSEECOM_PROXY
+	tristate "To enable qseecom proxy driver for kernel client"
+	help
+	 qseecom proxy driver serves the kernel clients by providing
+	 required ops via call back functions with a minimal framework.
+	 These callback functions can be used to start, shutdown and
+	 send commands to the trusted apps.
+
 endmenu
