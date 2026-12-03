@@ -595,6 +595,10 @@ struct sde_crtc_state {
 
 	struct sde_core_perf_params new_perf;
 	u8 fod_dim_alpha;
+	bool fod_layer;
+	/* oplus: fingerprint HBM wanted, and its dim layer, see sde_crtc_fp_dim_check() */
+	bool fp_mode;
+	struct sde_hw_dim_layer fp_dim_layer;
 	bool noise_layer_en;
 	struct drm_msm_noise_layer_cfg layer_cfg;
 	uint32_t cp_prop_cnt;
@@ -1216,5 +1220,14 @@ void sde_crtc_calc_vpadding_param(struct drm_crtc_state *state, u32 crtc_y, u32 
  * @bl_max: Max backlight value.
  */
 void sde_crtc_backlight_notify(struct drm_crtc *crtc, u32 bl_val, u32 bl_max);
+
+/**
+ * sde_crtc_get_fp_mode - whether the panel should run the fingerprint HBM
+ * @state: Pointer to drm crtc state
+ */
+static inline bool sde_crtc_get_fp_mode(struct drm_crtc_state *state)
+{
+	return state && to_sde_crtc_state(state)->fp_mode;
+}
 
 #endif /* _SDE_CRTC_H_ */

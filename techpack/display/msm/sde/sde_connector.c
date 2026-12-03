@@ -1031,6 +1031,40 @@ struct sde_connector_dyn_hdr_metadata *sde_connector_get_dyn_hdr_meta(
 	return &c_state->dyn_hdr_meta;
 }
 
+/* oplus: switch the panel HBM with the fingerprint mode of this frame */
+static void sde_connector_update_fp_hbm(struct sde_connector *c_conn)
+{
+	struct drm_connector *connector = &c_conn->base;
+	struct dsi_display *display = c_conn->display;
+	struct dsi_panel *panel = display->panel;
+	bool enable;
+	int rc;
+
+	if (!panel || !connector->state || !connector->state->crtc)
+		return;
+
+	enable = sde_crtc_get_fp_mode(connector->state->crtc->state);
+	if (enable == READ_ONCE(panel->fp_hbm))
+		return;
+
+	/* like 5.4 for this panel: switch right after a vblank, not in AOD */
+	if (!dsi_panel_in_lp(panel))
+		sde_encoder_wait_for_event(c_conn->encoder, MSM_ENC_VBLANK);
+
+	rc = dsi_display_clk_ctrl(display->dsi_clk_handle, DSI_CORE_CLK,
+				  DSI_CLK_ON);
+	if (rc)
+		return;
+
+	rc = dsi_panel_set_fp_hbm(panel, enable);
+	if (rc)
+		SDE_ERROR("failed to switch the fingerprint HBM, rc=%d\n", rc);
+	else
+		SDE_INFO("fingerprint HBM %s\n", enable ? "on" : "off");
+
+	dsi_display_clk_ctrl(display->dsi_clk_handle, DSI_CORE_CLK, DSI_CLK_OFF);
+}
+
 int sde_connector_pre_kickoff(struct drm_connector *connector)
 {
 	struct sde_connector *c_conn;
@@ -1075,6 +1109,9 @@ int sde_connector_pre_kickoff(struct drm_connector *connector)
 	params.hdr_meta = &c_state->hdr_meta;
 
 	SDE_EVT32_VERBOSE(connector->base.id);
+
+	if (c_conn->connector_type == DRM_MODE_CONNECTOR_DSI)
+		sde_connector_update_fp_hbm(c_conn);
 
 	rc = c_conn->ops.pre_kickoff(connector, c_conn->display, &params);
 

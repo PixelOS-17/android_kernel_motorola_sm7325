@@ -2010,6 +2010,9 @@ static void _sde_crtc_blend_setup_mixer(struct drm_crtc *crtc,
 			for (i = 0; i < cstate->num_dim_layers; i++)
 				_sde_crtc_setup_dim_layer_cfg(crtc, sde_crtc,
 						mixer, &cstate->dim_layer[i]);
+			/* oplus: empty unless in fingerprint mode */
+			_sde_crtc_setup_dim_layer_cfg(crtc, sde_crtc, mixer,
+						      &cstate->fp_dim_layer);
 			clear_bit(SDE_CRTC_DIRTY_DIM_LAYERS, cstate->dirty);
 		}
 	}
@@ -6181,6 +6184,76 @@ sde_crtc_fod_atomic_check(struct sde_crtc_state *cstate,
 	}
 }
 
+/*
+ * oplus (5.4 sde_crtc_onscreenfinger_atomic_check()): while the fingerprint
+ * HAL waits for a finger the panel runs HBM, and a dim layer with the alpha
+ * of the backlight level (oplus,dsi-fod-brightness) keeps the screen at its
+ * brightness. It goes right under the icons the oplus composer marks with
+ * PLANE_CUST (1 = icon, 2 = pressed icon), or on top. In AOD only a press
+ * turns HBM on. Runs before _sde_crtc_check_zpos(), which keeps the stages
+ * of the custom client.
+ */
+static void sde_crtc_fp_dim_check(struct drm_crtc *crtc,
+				  struct sde_crtc_state *cstate,
+				  struct plane_state *pstates, int cnt)
+{
+	struct sde_hw_dim_layer *dim = &cstate->fp_dim_layer;
+	struct dsi_display *display = get_main_display();
+	struct sde_kms *kms = _sde_crtc_get_kms(crtc);
+	int i, cust, zpos = INT_MAX, max_zpos = -1, base;
+	struct dsi_panel *panel;
+	bool pressed = false;
+
+	cstate->fp_mode = false;
+	memset(dim, 0, sizeof(*dim));
+
+	if (!kms || !kms->catalog || !display || !display->panel ||
+	    !display->drm_conn || !(cstate->base.connector_mask &
+				    drm_connector_mask(display->drm_conn)))
+		goto out;
+
+	panel = display->panel;
+	if (!READ_ONCE(panel->dimlayer_hbm) || !panel->bl_config.bl_level)
+		goto out;
+
+	for (i = 0; i < cnt; i++) {
+		cust = sde_plane_get_property(pstates[i].sde_pstate,
+					      PLANE_PROP_CUSTOM);
+		if (cust == 1 || cust == 2)
+			zpos = min(zpos, pstates[i].stage);
+		pressed |= cust == 2;
+		max_zpos = max(max_zpos, pstates[i].stage);
+	}
+
+	if (dsi_panel_in_lp(panel) && !pressed)
+		goto out;
+
+	base = test_bit(SDE_FEATURE_BASE_LAYER, kms->catalog->features) ?
+		0 : SDE_STAGE_0;
+	if (max_zpos + 1 + base >= kms->catalog->mixer[0].sblk->maxblendstages) {
+		SDE_ERROR("no blend stage left for the fingerprint dim layer\n");
+		goto out;
+	}
+
+	if (zpos == INT_MAX)
+		zpos = max_zpos + 1;
+	for (i = 0; i < cnt; i++)
+		if (pstates[i].stage >= zpos)
+			pstates[i].stage++;
+
+	cstate->fp_mode = true;
+	dim->flags = SDE_DRM_DIM_LAYER_INCLUSIVE;
+	dim->stage = zpos + base;
+	dim->rect.w = cstate->base.adjusted_mode.hdisplay;
+	dim->rect.h = cstate->base.adjusted_mode.vdisplay;
+	/* sunlight HBM is meant to be bright */
+	dim->color_fill.color_3 = panel->hbm_mode ? 0 : panel->fod_dim_alpha;
+out:
+	if (memcmp(dim, &to_sde_crtc_state(crtc->state)->fp_dim_layer,
+		   sizeof(*dim)))
+		set_bit(SDE_CRTC_DIRTY_DIM_LAYERS, cstate->dirty);
+}
+
 static int _sde_crtc_atomic_check_pstates(struct drm_crtc *crtc,
 		struct drm_crtc_state *state,
 		struct plane_state *pstates,
@@ -6211,6 +6284,7 @@ static int _sde_crtc_atomic_check_pstates(struct drm_crtc *crtc,
 		return rc;
 
 	sde_crtc_fod_atomic_check(cstate, pstates, cnt);
+	sde_crtc_fp_dim_check(crtc, cstate, pstates, cnt);
 
 	/* assign mixer stages based on sorted zpos property */
 	rc = _sde_crtc_check_zpos(state, sde_crtc, pstates, cstate, mode, cnt);

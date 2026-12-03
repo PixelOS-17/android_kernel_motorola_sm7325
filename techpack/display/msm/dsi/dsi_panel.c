@@ -745,6 +745,17 @@ int dsi_panel_set_backlight(struct dsi_panel *panel, u32 bl_lvl)
 	if (panel->host_config.ext_bridge_mode)
 		return 0;
 
+	panel->fod_dim_alpha = dsi_panel_calc_fod_dim_alpha(panel, bl_lvl);
+
+	/*
+	 * oplus: keep the panel in HBM for the fingerprint or sunlight mode,
+	 * the level is written back when it ends. Screen off ends sunlight HBM.
+	 */
+	if (!bl_lvl)
+		panel->hbm_mode = false;
+	if ((panel->fp_hbm || panel->hbm_mode) && bl_lvl)
+		return 0;
+
 	DSI_DEBUG("backlight type:%d lvl:%d\n", bl->type, bl_lvl);
 	switch (bl->type) {
 	case DSI_BACKLIGHT_WLED:
@@ -762,8 +773,6 @@ int dsi_panel_set_backlight(struct dsi_panel *panel, u32 bl_lvl)
 		DSI_ERR("Backlight type(%d) not supported\n", bl->type);
 		rc = -ENOTSUPP;
 	}
-
-	panel->fod_dim_alpha = dsi_panel_calc_fod_dim_alpha(panel, bl_lvl);
 
 	return rc;
 }
@@ -4180,6 +4189,11 @@ static int dsi_panel_parse_fod_dim_lut(struct dsi_panel *panel,
 	int rc;
 
 	count = utils->count_u32_elems(utils->data, prop_name);
+	/* oplus panels: the same <brightness alpha> table, for the fingerprint dim layer */
+	if (count <= 0) {
+		prop_name = "oplus,dsi-fod-brightness";
+		count = utils->count_u32_elems(utils->data, prop_name);
+	}
 	if (count <= 0 || count % BRIGHTNESS_ALPHA_PAIR_LEN) {
 		DSI_DEBUG("[%s] no valid FOD dim LUT (%d elements)\n",
 			panel->name, count);
@@ -5056,10 +5070,73 @@ int dsi_panel_set_aod_light_mode(struct dsi_panel *panel, u32 mode)
 
 	mutex_lock(&panel->panel_lock);
 	panel->aod_light_mode = mode;
-	if (panel->panel_initialized && dsi_panel_in_lp(panel))
+	if (panel->panel_initialized && dsi_panel_in_lp(panel) && !panel->fp_hbm)
 		rc = dsi_panel_send_aod_light_mode(panel);
 	mutex_unlock(&panel->panel_lock);
 
+	return rc;
+}
+
+/* hbm-off-command leaves DBV at 0x7ff, write the real level back. Caller holds panel_lock. */
+static int dsi_panel_hbm_off(struct dsi_panel *panel)
+{
+	int rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_HBM_OFF);
+
+	panel->bl_config.hbm_switch_on = false;
+	return rc ?: dsi_panel_set_backlight(panel, panel->bl_config.bl_level);
+}
+
+/*
+ * oplus: HBM while the fingerprint HAL waits for a finger, following the
+ * fingerprint mode sde_crtc picked (5.4 sde_connector_update_hbm(),
+ * ams662zs01 path). From AOD the aod-hbm sets leave and re-enter AOD.
+ * Caller has the DSI clocks on.
+ */
+int dsi_panel_set_fp_hbm(struct dsi_panel *panel, bool enable)
+{
+	bool lp;
+	int rc = 0;
+
+	mutex_lock(&panel->panel_lock);
+	if (!panel->panel_initialized || enable == panel->fp_hbm)
+		goto exit;
+
+	lp = dsi_panel_in_lp(panel);
+	panel->fp_hbm = enable;
+	if (enable)
+		rc = dsi_panel_tx_cmd_set(panel, lp ? DSI_CMD_SET_AOD_HBM_ON :
+					  DSI_CMD_SET_HBM_ON);
+	else if (lp)
+		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_AOD_HBM_OFF) ?:
+			dsi_panel_send_aod_light_mode(panel);
+	else if (!panel->hbm_mode)
+		rc = dsi_panel_hbm_off(panel);
+exit:
+	mutex_unlock(&panel->panel_lock);
+	return rc;
+}
+
+/* oplus: sunlight HBM (PANEL_IOCTL_SET_HBM), panel on only. Caller has the DSI clocks on. */
+int dsi_panel_set_hbm_mode(struct dsi_panel *panel, bool enable)
+{
+	int rc = 0;
+
+	mutex_lock(&panel->panel_lock);
+	if (!panel->panel_initialized || dsi_panel_in_lp(panel)) {
+		rc = -EFAULT;
+		goto exit;
+	}
+
+	if (enable == panel->hbm_mode)
+		goto exit;
+
+	panel->hbm_mode = enable;
+	if (enable)
+		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_HBM_ON);
+	else if (!panel->fp_hbm)
+		rc = dsi_panel_hbm_off(panel);
+exit:
+	mutex_unlock(&panel->panel_lock);
 	return rc;
 }
 
@@ -5076,6 +5153,10 @@ int dsi_panel_set_lp1(struct dsi_panel *panel)
 	if (!panel->panel_initialized)
 		goto exit;
 
+	/* oplus: pressed in AOD, aod-hbm-on left AOD; the HBM exit goes back */
+	if (panel->fp_hbm && dsi_panel_in_lp(panel))
+		goto exit;
+
 	/*
 	 * Consider LP1->LP2->LP1.
 	 * If the panel is already in LP mode, do not need to
@@ -5090,6 +5171,9 @@ int dsi_panel_set_lp1(struct dsi_panel *panel)
 	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_LP1);
 	panel->need_power_on_backlight = true;
 	panel->bl_config.hbm_switch_on = false;
+	/* LP1 leaves HBM */
+	panel->fp_hbm = false;
+	panel->hbm_mode = false;
 	if (rc)
 		DSI_ERR("[%s] failed to send DSI_CMD_SET_LP1 cmd, rc=%d\n",
 		       panel->name, rc);
@@ -5509,6 +5593,8 @@ int dsi_panel_enable(struct dsi_panel *panel)
 	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_ON);
 	panel->need_power_on_backlight = true;
 	panel->bl_config.hbm_switch_on = false;
+	panel->fp_hbm = false;
+	panel->hbm_mode = false;
 	if (rc) {
 		DSI_ERR("[%s] failed to send DSI_CMD_SET_ON cmds, rc=%d\n",
 		       panel->name, rc);

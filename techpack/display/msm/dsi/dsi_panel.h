@@ -326,6 +326,11 @@ struct dsi_panel {
 	u8 fod_dim_alpha;
 	/* oplus: AOD brightness, 1 = low (default), 0 = high */
 	u32 aod_light_mode;
+	/* oplus: the fingerprint HAL waits for a finger (PANEL_IOCTL_SET_DIMLAYER_HBM) */
+	bool dimlayer_hbm;
+	/* oplus: panel in HBM for the fingerprint / for sunlight (PANEL_IOCTL_SET_HBM) */
+	bool fp_hbm;
+	bool hbm_mode;
 	struct dsi_panel_calib_data calib_data;
 	struct dsi_panel_i2c_config i2c_config;
 };
@@ -404,6 +409,10 @@ int dsi_panel_set_lp2(struct dsi_panel *panel);
 int dsi_panel_set_nolp(struct dsi_panel *panel);
 
 int dsi_panel_set_aod_light_mode(struct dsi_panel *panel, u32 mode);
+
+int dsi_panel_set_fp_hbm(struct dsi_panel *panel, bool enable);
+
+int dsi_panel_set_hbm_mode(struct dsi_panel *panel, bool enable);
 
 int dsi_panel_prepare(struct dsi_panel *panel);
 
