@@ -1568,4 +1568,68 @@ config SM_VIDEOCC_8450
 	  SM8450 or SM8475 devices.
 	  Say Y if you want to support video devices and functionality such as
 	  video encode/decode.
+
+config QCOM_GDSC_REGULATOR
+	tristate "GDSC regulator driver"
+	depends on COMMON_CLK_QCOM
+	help
+	  This driver supports globally distributed switch controller (GDSC)
+	  devices in regulator framework.
+	  Say Y if you want to support clients using regulator framework APIs
+	  to control GDSCs.
+
+config MSM_CLK_AOP_QMP
+	tristate "AOP QMP Clock Driver"
+	depends on COMMON_CLK_QCOM && MSM_QMP
+	help
+	  Always On Processor manages few shared clocks on some Qualcomm
+	  Technologies, Inc. SoCs. It accepts requests from other hardware
+	  subsystems via QMP mailboxes.
+	  Say Y to support the clocks managed by AOP on platforms such as
+	  lahaina (e.g. the QDSS clock).
+
+config SM_GCC_LAHAINA
+	tristate "Lahaina Global Clock Controller"
+	depends on COMMON_CLK_QCOM
+	help
+	  Support for the global clock controller on Qualcomm Technologies, Inc
+	  Lahaina (SM8350) devices.
+	  Say Y if you want to use peripheral devices such as UART, SPI, I2C,
+	  USB, UFS, SD/eMMC, PCIe, etc.
+
+config SM_GPUCC_LAHAINA
+	tristate "Lahaina Graphics Clock Controller"
+	select SM_GCC_LAHAINA
+	help
+	  Support for the graphics clock controller on Qualcomm Technologies, Inc
+	  Lahaina (SM8350) devices.
+	  Say Y if you want to support graphics controller devices.
+
+config SM_VIDEOCC_LAHAINA
+	tristate "Lahaina Video Clock Controller"
+	select SM_GCC_LAHAINA
+	help
+	  Support for the video clock controller on Qualcomm Technologies, Inc
+	  Lahaina (SM8350) devices.
+	  Say Y if you want to support video devices and functionality such as
+	  video encode/decode.
+
+config SM_DISPCC_LAHAINA
+	tristate "Lahaina Display Clock Controller"
+	select SM_GCC_LAHAINA
+	help
+	  Support for the display clock controller on Qualcomm Technologies, Inc
+	  Lahaina (SM8350) devices.
+	  Say Y if you want to support display devices and functionality such as
+	  splash screen.
+
+config SM_CAMCC_LAHAINA
+	tristate "Lahaina Camera Clock Controller"
+	select SM_GCC_LAHAINA
+	help
+	  Support for the camera clock controller on Qualcomm Technologies, Inc
+	  Lahaina (SM8350) devices.
+	  Say Y if you want to support camera devices and functionality such as
+	  capturing pictures.
+
 endif

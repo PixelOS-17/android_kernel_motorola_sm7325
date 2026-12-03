@@ -189,3 +189,17 @@ obj-$(CONFIG_SPMI_PMIC_CLKDIV) += clk-spmi-pmic-div.o
 obj-$(CONFIG_KPSS_XCC) += kpss-xcc.o
 obj-$(CONFIG_QCOM_HFPLL) += hfpll.o
 obj-$(CONFIG_KRAITCC) += krait-cc.o
+
+# Downstream vendor drivers
+clk-qcom-y += vdd-class.o
+clk-qcom-y += clk-opp.o
+clk-qcom-y += clk-pm.o
+clk-qcom-y += clk-debug.o
+obj-$(CONFIG_COMMON_CLK_QCOM) += clk-dummy.o
+obj-$(CONFIG_QCOM_GDSC_REGULATOR) += gdsc-regulator.o
+obj-$(CONFIG_MSM_CLK_AOP_QMP) += clk-aop-qmp.o
+obj-$(CONFIG_SM_GCC_LAHAINA) += gcc-lahaina.o
+obj-$(CONFIG_SM_GPUCC_LAHAINA) += gpucc-lahaina.o
+obj-$(CONFIG_SM_VIDEOCC_LAHAINA) += videocc-lahaina.o
+obj-$(CONFIG_SM_DISPCC_LAHAINA) += dispcc-lahaina.o
+obj-$(CONFIG_SM_CAMCC_LAHAINA) += camcc-lahaina.o
