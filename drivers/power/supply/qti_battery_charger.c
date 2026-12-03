@@ -264,6 +264,9 @@ struct battery_chg_dev {
 	struct psy_state		psy_list[PSY_TYPE_MAX];
 	struct dentry			*debugfs_dir;
 	void				*notifier_cookie;
+	/* oplus ADSP firmware: Type-C stays sink-only until the AP says it is up */
+	bool				oplus_otg_ap;
+	struct delayed_work		oplus_otg_ap_work;
 	/* extcon for VBUS/ID notification for USB for micro USB */
 	struct extcon_dev		*extcon;
 	u32				*thermal_levels;
@@ -1717,6 +1720,29 @@ static int battery_chg_init_psy(struct battery_chg_dev *bcdev)
 	return 0;
 }
 
+/* USB property id of USB_OTG_AP_ENABLE in the oplus ADSP charger firmware */
+#define OPLUS_USB_OTG_AP_ENABLE		14
+#define OPLUS_OTG_AP_DELAY_MS		3000
+
+/*
+ * The oplus ADSP firmware keeps the Type-C port from detecting accessories
+ * (USB-C analog headsets, OTG devices) until the AP enables it, which the
+ * oplus 5.4 charger driver did after boot and after every ADSP restart.
+ */
+static void oplus_otg_ap_work(struct work_struct *work)
+{
+	struct battery_chg_dev *bcdev = container_of(work,
+				struct battery_chg_dev, oplus_otg_ap_work.work);
+	int rc;
+
+	rc = write_property_id(bcdev, &bcdev->psy_list[PSY_TYPE_USB],
+			       OPLUS_USB_OTG_AP_ENABLE, 1);
+	if (rc < 0)
+		dev_err(bcdev->dev, "Failed to enable Type-C accessory detection rc=%d\n", rc);
+	else
+		dev_info(bcdev->dev, "Type-C accessory detection enabled\n");
+}
+
 static void battery_chg_subsys_up_work(struct work_struct *work)
 {
 	struct battery_chg_dev *bcdev = container_of(work,
@@ -1725,6 +1751,10 @@ static void battery_chg_subsys_up_work(struct work_struct *work)
 	int rc;
 
 	battery_chg_notify_enable(bcdev);
+
+	if (bcdev->oplus_otg_ap)
+		schedule_delayed_work(&bcdev->oplus_otg_ap_work,
+				      msecs_to_jiffies(OPLUS_OTG_AP_DELAY_MS));
 
 	/*
 	 * Give some time after enabling notification so that USB adapter type
@@ -2788,6 +2818,8 @@ static int battery_chg_probe(struct platform_device *pdev)
 	INIT_WORK(&bcdev->subsys_up_work, battery_chg_subsys_up_work);
 	INIT_WORK(&bcdev->usb_type_work, battery_chg_update_usb_type_work);
 	INIT_WORK(&bcdev->battery_check_work, battery_chg_check_status_work);
+	INIT_DELAYED_WORK(&bcdev->oplus_otg_ap_work, oplus_otg_ap_work);
+	bcdev->oplus_otg_ap = of_property_present(dev->of_node, "qcom,otg_scheme");
 	bcdev->dev = dev;
 
 	client_data.id = MSG_OWNER_BC;
@@ -2865,6 +2897,9 @@ static int battery_chg_probe(struct platform_device *pdev)
 	battery_chg_add_debugfs(bcdev);
 	bcdev->notify_en = false;
 	battery_chg_notify_enable(bcdev);
+	if (bcdev->oplus_otg_ap)
+		schedule_delayed_work(&bcdev->oplus_otg_ap_work,
+				      msecs_to_jiffies(OPLUS_OTG_AP_DELAY_MS));
 	device_init_wakeup(bcdev->dev, true);
 	rc = register_extcon_conn_type(bcdev);
 	if (rc < 0) {
@@ -2917,6 +2952,7 @@ error:
 	pmic_glink_unregister_client(bcdev->client);
 	cancel_work_sync(&bcdev->usb_type_work);
 	cancel_work_sync(&bcdev->subsys_up_work);
+	cancel_delayed_work_sync(&bcdev->oplus_otg_ap_work);
 	cancel_work_sync(&bcdev->battery_check_work);
 	complete(&bcdev->ack);
 	unregister_reboot_notifier(&bcdev->reboot_notifier);
@@ -2945,6 +2981,7 @@ static void battery_chg_remove(struct platform_device *pdev)
 	class_unregister(&bcdev->battery_class);
 	pmic_glink_unregister_client(bcdev->client);
 	cancel_work_sync(&bcdev->subsys_up_work);
+	cancel_delayed_work_sync(&bcdev->oplus_otg_ap_work);
 	cancel_work_sync(&bcdev->usb_type_work);
 	cancel_work_sync(&bcdev->battery_check_work);
 	unregister_reboot_notifier(&bcdev->reboot_notifier);
