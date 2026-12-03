@@ -10,6 +10,7 @@
 #include <linux/regmap.h>
 #include <linux/i2c.h>
 #include <linux/mutex.h>
+#include <linux/gpio/consumer.h>
 #include <linux/usb/typec.h>
 #include <linux/usb/ucsi_glink.h>
 #include <linux/soc/qcom/fsa4480-i2c.h>
@@ -18,8 +19,10 @@
 
 #define FSA4480_I2C_NAME	"fsa4480-driver"
 
+#define FSA4480_DEVICE_ID       0x00
 #define FSA4480_SWITCH_SETTINGS 0x04
 #define FSA4480_SWITCH_CONTROL  0x05
+#define FSA4480_SWITCH_STATUS0  0x06
 #define FSA4480_SWITCH_STATUS1  0x07
 #define FSA4480_SLOW_L          0x08
 #define FSA4480_SLOW_R          0x09
@@ -30,7 +33,24 @@
 #define FSA4480_DELAY_L_MIC     0x0E
 #define FSA4480_DELAY_L_SENSE   0x0F
 #define FSA4480_DELAY_L_AGND    0x10
+#define FSA4480_FUN_EN          0x12
+#define FSA4480_JACK_STATUS     0x17
 #define FSA4480_RESET           0x1E
+
+/* DEVICE_ID values of the pin compatible second source parts */
+#define HL5280_DEVICE_REG_VALUE  0x49
+#define DIO4480_DEVICE_REG_VALUE 0xF1
+
+/* MIC switch delay, 0x1~0xff == 100us~25500us */
+#define FSA4480_MIC_SWITCH_DELAY 0x12
+
+enum fsa4480_vendor {
+	FSA4480 = 0,
+	HL5280,
+	DIO4480,
+};
+
+static int chipid_read_retry;
 
 struct fsa4480_priv {
 	struct regmap *regmap;
@@ -43,6 +63,9 @@ struct fsa4480_priv {
 	struct blocking_notifier_head fsa4480_notifier;
 	struct mutex notification_lock;
 	u32 use_powersupply;
+	struct gpio_desc *hs_det_gpio;
+	u32 switch_control;
+	enum fsa4480_vendor vendor;
 };
 
 struct fsa4480_reg_val {
@@ -57,13 +80,14 @@ static const struct regmap_config fsa4480_regmap_config = {
 };
 
 static const struct fsa4480_reg_val fsa_reg_i2c_defaults[] = {
+	{FSA4480_SWITCH_CONTROL, 0x18},
 	{FSA4480_SLOW_L, 0x00},
 	{FSA4480_SLOW_R, 0x00},
 	{FSA4480_SLOW_MIC, 0x00},
 	{FSA4480_SLOW_SENSE, 0x00},
 	{FSA4480_SLOW_GND, 0x00},
 	{FSA4480_DELAY_L_R, 0x00},
-	{FSA4480_DELAY_L_MIC, 0x00},
+	{FSA4480_DELAY_L_MIC, FSA4480_MIC_SWITCH_DELAY},
 	{FSA4480_DELAY_L_SENSE, 0x00},
 	{FSA4480_DELAY_L_AGND, 0x09},
 	{FSA4480_SWITCH_SETTINGS, 0x98},
@@ -87,10 +111,17 @@ static void fsa4480_usbc_update_settings(struct fsa4480_priv *fsa_priv,
 	}
 
 	regmap_write(fsa_priv->regmap, FSA4480_SWITCH_SETTINGS, 0x80);
+	if (fsa_priv->vendor == DIO4480) {
+		regmap_write(fsa_priv->regmap, FSA4480_RESET, 0x01);
+		usleep_range(1000, 1005);
+	}
 	regmap_write(fsa_priv->regmap, FSA4480_SWITCH_CONTROL, switch_control);
 	/* FSA4480 chip hardware requirement */
 	usleep_range(50, 55);
 	regmap_write(fsa_priv->regmap, FSA4480_SWITCH_SETTINGS, switch_enable);
+	/* let the MIC switch settle, DELAY_L_MIC is programmed to the same */
+	usleep_range(FSA4480_MIC_SWITCH_DELAY * 100,
+		     FSA4480_MIC_SWITCH_DELAY * 100 + 50);
 }
 
 static int fsa4480_usbc_event_changed_psupply(struct fsa4480_priv *fsa_priv,
@@ -125,8 +156,8 @@ static int fsa4480_usbc_event_changed_ucsi(struct fsa4480_priv *fsa_priv,
 	if (!dev)
 		return -EINVAL;
 
-	dev_dbg(dev, "%s: USB change event received, supply mode %d, usbc mode %ld, expected %d\n",
-			__func__, acc, fsa_priv->usbc_mode.counter,
+	dev_info(dev, "%s: USB change event received, supply mode %d, usbc mode %d, expected %d\n",
+			__func__, acc, atomic_read(&fsa_priv->usbc_mode),
 			TYPEC_ACCESSORY_AUDIO);
 
 	switch (acc) {
@@ -229,6 +260,8 @@ static int fsa4480_usbc_analog_setup_switches_ucsi(
 	int rc = 0;
 	int mode;
 	struct device *dev;
+	unsigned int switch_status = 0;
+	unsigned int jack_status = 0;
 
 	if (!fsa_priv)
 		return -EINVAL;
@@ -240,20 +273,51 @@ static int fsa4480_usbc_analog_setup_switches_ucsi(
 	/* get latest mode again within locked context */
 	mode = atomic_read(&(fsa_priv->usbc_mode));
 
-	dev_dbg(dev, "%s: setting GPIOs active = %d\n",
-		__func__, mode != TYPEC_ACCESSORY_NONE);
+	dev_info(dev, "%s: USB mode %d\n", __func__, mode);
 
 	switch (mode) {
 	/* add all modes FSA should notify for in here */
 	case TYPEC_ACCESSORY_AUDIO:
 		/* activate switches */
 		fsa4480_usbc_update_settings(fsa_priv, 0x00, 0x9F);
+		if (fsa_priv->vendor != DIO4480) {
+			/* run the switch's own jack detection to spot 3 pole plugs */
+			usleep_range(1000, 1005);
+			regmap_write(fsa_priv->regmap, FSA4480_FUN_EN, 0x45);
+			usleep_range(4000, 4005);
+			regmap_read(fsa_priv->regmap, FSA4480_JACK_STATUS,
+				    &jack_status);
+			dev_info(dev, "%s: reg[0x%x]=0x%x\n", __func__,
+				 FSA4480_JACK_STATUS, jack_status);
+			if (jack_status & 0x2) {
+				/* 3 pole, put the MIC back on SBU2 */
+				dev_info(dev, "%s: set mic to sbu2 for 3 pole\n",
+					 __func__);
+				fsa4480_usbc_update_settings(fsa_priv, 0x00, 0x9F);
+				usleep_range(4000, 4005);
+			}
+		}
+		regmap_read(fsa_priv->regmap, FSA4480_SWITCH_STATUS0, &switch_status);
+		dev_info(dev, "%s: reg[0x%x]=0x%x\n", __func__,
+			 FSA4480_SWITCH_STATUS0, switch_status);
+		regmap_read(fsa_priv->regmap, FSA4480_SWITCH_STATUS1, &switch_status);
+		dev_info(dev, "%s: reg[0x%x]=0x%x\n", __func__,
+			 FSA4480_SWITCH_STATUS1, switch_status);
 
 		/* notify call chain on event */
 		blocking_notifier_call_chain(&fsa_priv->fsa4480_notifier,
 					     mode, NULL);
+		/* the codec sees the plug through hs_det, assert it last */
+		if (fsa_priv->hs_det_gpio) {
+			dev_info(dev, "%s: set hs_det low\n", __func__);
+			gpiod_set_value_cansleep(fsa_priv->hs_det_gpio, 0);
+		}
 		break;
 	case TYPEC_ACCESSORY_NONE:
+		if (fsa_priv->hs_det_gpio) {
+			dev_info(dev, "%s: set hs_det high\n", __func__);
+			gpiod_set_value_cansleep(fsa_priv->hs_det_gpio, 1);
+		}
 		/* notify call chain on event */
 		blocking_notifier_call_chain(&fsa_priv->fsa4480_notifier,
 				TYPEC_ACCESSORY_NONE, NULL);
@@ -277,6 +341,28 @@ static int fsa4480_usbc_analog_setup_switches(struct fsa4480_priv *fsa_priv)
 	else
 		return fsa4480_usbc_analog_setup_switches_ucsi(fsa_priv);
 }
+
+/*
+ * fsa4480_check_cross_conn - whether MBHC has to check for a MIC/GND cross
+ * connection itself: the DIO4480 lacks the jack detection the others do
+ *
+ * @node - phandle node to fsa4480 device
+ */
+int fsa4480_check_cross_conn(struct device_node *node)
+{
+	struct i2c_client *client = of_find_i2c_device_by_node(node);
+	struct fsa4480_priv *fsa_priv;
+
+	if (!client)
+		return 0;
+
+	fsa_priv = (struct fsa4480_priv *)i2c_get_clientdata(client);
+	if (!fsa_priv)
+		return 0;
+
+	return fsa_priv->vendor == DIO4480;
+}
+EXPORT_SYMBOL_GPL(fsa4480_check_cross_conn);
 
 /*
  * fsa4480_reg_notifier - register notifier block with fsa driver
@@ -316,6 +402,18 @@ int fsa4480_reg_notifier(struct notifier_block *nb,
 		dev_dbg(fsa_priv->dev, "%s: analog adapter already inserted\n",
 			__func__);
 		rc = fsa4480_usbc_analog_setup_switches(fsa_priv);
+		/* keep the MIC/GND swap MBHC chose before it re-registered */
+		regmap_update_bits(fsa_priv->regmap, FSA4480_SWITCH_CONTROL,
+				   0x07, fsa_priv->switch_control);
+	} else {
+		/*
+		 * Tell MBHC there is no accessory as 5.4 did, e.g. to report a
+		 * removal missed during an SSR, without resetting the switches
+		 * (DP may be using them).
+		 */
+		mutex_lock(&fsa_priv->notification_lock);
+		nb->notifier_call(nb, TYPEC_ACCESSORY_NONE, NULL);
+		mutex_unlock(&fsa_priv->notification_lock);
 	}
 
 	return rc;
@@ -401,7 +499,7 @@ static int fsa4480_validate_display_port_settings(struct fsa4480_priv *fsa_priv)
 int fsa4480_switch_event(struct device_node *node,
 			 enum fsa_function event)
 {
-	int switch_control = 0;
+	unsigned int setting = 0, control = 0;
 	struct i2c_client *client = of_find_i2c_device_by_node(node);
 	struct fsa4480_priv *fsa_priv;
 
@@ -416,13 +514,23 @@ int fsa4480_switch_event(struct device_node *node,
 
 	switch (event) {
 	case FSA_MIC_GND_SWAP:
+		if (atomic_read(&fsa_priv->usbc_mode) != TYPEC_ACCESSORY_AUDIO) {
+			regmap_read(fsa_priv->regmap, FSA4480_SWITCH_SETTINGS, &setting);
+			regmap_read(fsa_priv->regmap, FSA4480_SWITCH_CONTROL, &control);
+			dev_err(fsa_priv->dev, "%s: no audio accessory, reg[0x%x]=0x%x, reg[0x%x]=0x%x\n",
+				__func__, FSA4480_SWITCH_SETTINGS, setting,
+				FSA4480_SWITCH_CONTROL, control);
+			return -EINVAL;
+		}
 		regmap_read(fsa_priv->regmap, FSA4480_SWITCH_CONTROL,
-				&switch_control);
-		if ((switch_control & 0x07) == 0x07)
-			switch_control = 0x0;
+				&fsa_priv->switch_control);
+		if ((fsa_priv->switch_control & 0x07) == 0x07)
+			fsa_priv->switch_control = 0x0;
 		else
-			switch_control = 0x7;
-		fsa4480_usbc_update_settings(fsa_priv, switch_control, 0x9F);
+			fsa_priv->switch_control = 0x7;
+		fsa4480_usbc_update_settings(fsa_priv, fsa_priv->switch_control,
+					     0x9F);
+		dev_info(fsa_priv->dev, "%s: MIC/GND swapped\n", __func__);
 		break;
 	case FSA_USBC_ORIENTATION_CC1:
 		fsa4480_usbc_update_settings(fsa_priv, 0x18, 0xF8);
@@ -467,6 +575,7 @@ static int fsa4480_probe(struct i2c_client *i2c)
 {
 	struct fsa4480_priv *fsa_priv;
 	u32 use_powersupply = 0;
+	unsigned int reg_value = 0;
 	int rc = 0;
 
 	fsa_priv = devm_kzalloc(&i2c->dev, sizeof(*fsa_priv),
@@ -476,6 +585,21 @@ static int fsa4480_probe(struct i2c_client *i2c)
 
 	memset(fsa_priv, 0, sizeof(struct fsa4480_priv));
 	fsa_priv->dev = &i2c->dev;
+
+	/* hs_det tells the codec's MBHC that an analog headset is plugged */
+	fsa_priv->hs_det_gpio = devm_gpiod_get_optional(fsa_priv->dev,
+						"fsa4480,hs-det", GPIOD_OUT_HIGH);
+	if (IS_ERR(fsa_priv->hs_det_gpio)) {
+		rc = PTR_ERR(fsa_priv->hs_det_gpio);
+		if (rc == -EPROBE_DEFER)
+			return rc;
+		dev_warn(fsa_priv->dev, "%s: hs-det gpio unavailable: %d\n",
+			 __func__, rc);
+		fsa_priv->hs_det_gpio = NULL;
+	} else if (!fsa_priv->hs_det_gpio) {
+		dev_warn(fsa_priv->dev, "%s: hs-det-gpio in dt node is missing\n",
+			 __func__);
+	}
 
 	fsa_priv->regmap = devm_regmap_init_i2c(i2c, &fsa4480_regmap_config);
 	if (IS_ERR_OR_NULL(fsa_priv->regmap)) {
@@ -489,7 +613,32 @@ static int fsa4480_probe(struct i2c_client *i2c)
 		goto err_data;
 	}
 
-	fsa4480_update_reg_defaults(fsa_priv->regmap);
+	regmap_read(fsa_priv->regmap, FSA4480_DEVICE_ID, &reg_value);
+	dev_info(fsa_priv->dev, "%s: device id reg value: 0x%x\n", __func__, reg_value);
+	if (reg_value == HL5280_DEVICE_REG_VALUE) {
+		dev_info(fsa_priv->dev, "%s: switch chip is HL5280\n", __func__);
+		fsa_priv->vendor = HL5280;
+	} else if (reg_value == DIO4480_DEVICE_REG_VALUE) {
+		dev_info(fsa_priv->dev, "%s: switch chip is DIO4480\n", __func__);
+		fsa_priv->vendor = DIO4480;
+	} else if (!reg_value && chipid_read_retry < 5) {
+		/* the switch may not answer yet, retry a few times */
+		dev_info(fsa_priv->dev, "%s: incorrect chip ID [0x%x]\n", __func__, reg_value);
+		chipid_read_retry++;
+		usleep_range(1000, 1005);
+		rc = -EPROBE_DEFER;
+		goto err_data;
+	} else {
+		dev_info(fsa_priv->dev, "%s: switch chip is FSA4480\n", __func__);
+		fsa_priv->vendor = FSA4480;
+	}
+
+	if (fsa_priv->vendor != DIO4480) {
+		fsa4480_update_reg_defaults(fsa_priv->regmap);
+	} else {
+		regmap_write(fsa_priv->regmap, FSA4480_RESET, 0x01);
+		usleep_range(1000, 1005);
+	}
 	devm_regmap_qti_debugfs_register(fsa_priv->dev, fsa_priv->regmap);
 
 	fsa_priv->nb.notifier_call = fsa4480_usbc_event_changed;
@@ -572,7 +721,21 @@ static void fsa4480_remove(struct i2c_client *i2c)
 	pm_relax(fsa_priv->dev);
 	mutex_destroy(&fsa_priv->notification_lock);
 	dev_set_drvdata(&i2c->dev, NULL);
+}
 
+static void fsa4480_shutdown(struct i2c_client *i2c)
+{
+	struct fsa4480_priv *fsa_priv =
+			(struct fsa4480_priv *)i2c_get_clientdata(i2c);
+
+	if (!fsa_priv)
+		return;
+
+	/* leave the switch in its reset state for the next boot */
+	if (fsa_priv->vendor == DIO4480)
+		regmap_write(fsa_priv->regmap, FSA4480_RESET, 0x01);
+	else
+		fsa4480_update_reg_defaults(fsa_priv->regmap);
 }
 
 static const struct of_device_id fsa4480_i2c_dt_match[] = {
@@ -590,6 +753,7 @@ static struct i2c_driver fsa4480_i2c_driver = {
 	},
 	.probe = fsa4480_probe,
 	.remove = fsa4480_remove,
+	.shutdown = fsa4480_shutdown,
 };
 
 static int __init fsa4480_init(void)
