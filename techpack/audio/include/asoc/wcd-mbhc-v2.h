@@ -136,9 +136,11 @@ do {                                                    \
 				  SND_JACK_BTN_2 | SND_JACK_BTN_3 | \
 				  SND_JACK_BTN_4 | SND_JACK_BTN_5)
 #define OCP_ATTEMPT 20
-#define HS_DETECT_PLUG_TIME_MS (3 * 1000)
+/* oplus: 5s, the plug detection loop below needs more rounds */
+#define HS_DETECT_PLUG_TIME_MS (5 * 1000)
 #define SPECIAL_HS_DETECT_TIME_MS (2 * 1000)
-#define MBHC_BUTTON_PRESS_THRESHOLD_MIN 250
+/* oplus: ignore button presses in the first second after a plug */
+#define MBHC_BUTTON_PRESS_THRESHOLD_MIN 1000
 #define GND_MIC_SWAP_THRESHOLD 4
 #define GND_MIC_USBC_SWAP_THRESHOLD 2
 #define WCD_FAKE_REMOVAL_MIN_PERIOD_MS 100
@@ -152,6 +154,7 @@ do {                                                    \
 #define WCD_MBHC_BTN_PRESS_COMPL_TIMEOUT_MS  50
 #define ANC_DETECT_RETRY_CNT 7
 #define WCD_MBHC_SPL_HS_CNT  1
+#define HIGH_HPH_DETECT_RETRY_CNT 5
 
 enum wcd_mbhc_detect_logic {
 	WCD_DETECTION_LEGACY,
@@ -552,6 +555,7 @@ struct wcd_mbhc {
 	wait_queue_head_t wait_btn_press;
 	bool is_btn_press;
 	u8 current_plug;
+	u8 plug_before_ssr;
 	bool in_swch_irq_handler;
 	bool hphl_swh; /*track HPHL switch NC / NO */
 	bool gnd_swh; /*track GND switch NC / NO */
@@ -620,6 +624,13 @@ struct wcd_mbhc {
 	bool force_linein;
 	struct device_node *fsa_np;
 	struct notifier_block fsa_nb;
+	/* oplus USB-C analog headset detection */
+	bool usbc_l_det_en;
+	unsigned long usbc_mode;
+	bool need_cross_conn;
+	bool irq_trigger_enable;
+	struct delayed_work mech_irq_trigger_dwork;
+	bool headset_micbias_alwayon;
 };
 
 void wcd_mbhc_find_plug_and_report(struct wcd_mbhc *mbhc,

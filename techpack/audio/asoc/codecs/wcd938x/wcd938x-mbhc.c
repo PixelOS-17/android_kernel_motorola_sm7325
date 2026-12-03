@@ -711,12 +711,8 @@ static void wcd938x_mbhc_hph_pull_down_ctrl(struct snd_soc_component *component,
 				    0x40, 0x40);
 		snd_soc_component_update_bits(component, WCD938X_HPH_PA_CTL2,
 				    0x10, 0x10);
-	} else {
-		snd_soc_component_update_bits(component, WCD938X_HPH_PA_CTL2,
-				    0x40, 0x00);
-		snd_soc_component_update_bits(component, WCD938X_HPH_PA_CTL2,
-				    0x10, 0x00);
 	}
+	/* oplus keeps the HPH pull-down on during plug detection */
 }
 
 static void wcd938x_mbhc_moisture_config(struct wcd_mbhc *mbhc)
@@ -1034,7 +1030,7 @@ int wcd938x_mbhc_post_ssr_init(struct wcd938x_mbhc *mbhc,
 	snd_soc_component_update_bits(component, WCD938X_ANA_MBHC_MECH,
 				0x20, 0x20);
 	ret = wcd_mbhc_init(wcd_mbhc, component, &mbhc_cb, &intr_ids,
-			    wcd_mbhc_registers, WCD938X_ZDET_SUPPORTED);
+			    wcd_mbhc_registers, wcd_mbhc->impedance_detect);
 	if (ret) {
 		dev_err(component->dev, "%s: mbhc initialization failed\n",
 			__func__);
@@ -1062,6 +1058,7 @@ int wcd938x_mbhc_init(struct wcd938x_mbhc **mbhc,
 	struct wcd_mbhc *wcd_mbhc = NULL;
 	int ret = 0;
 	struct wcd938x_pdata *pdata;
+	u32 zdet = 0;
 
 	if (!component) {
 		pr_err("%s: component is NULL\n", __func__);
@@ -1094,9 +1091,14 @@ int wcd938x_mbhc_init(struct wcd938x_mbhc **mbhc,
 	}
 	wcd_mbhc->micb_mv = pdata->micbias.micb2_mv;
 
+	/* oplus: impedance detection only where the codec node asks for it */
+	of_property_read_u32(component->dev->of_node,
+			     "oplus,mbhc_enable_hp_impedance_detect", &zdet);
+	dev_info(component->dev, "%s: hp impedance detect %d\n", __func__, !!zdet);
+
 	ret = wcd_mbhc_init(wcd_mbhc, component, &mbhc_cb,
 				&intr_ids, wcd_mbhc_registers,
-				WCD938X_ZDET_SUPPORTED);
+				WCD938X_ZDET_SUPPORTED && zdet);
 	if (ret) {
 		dev_err(component->dev, "%s: mbhc initialization failed\n",
 			__func__);

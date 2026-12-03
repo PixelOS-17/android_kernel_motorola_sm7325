@@ -25,6 +25,8 @@
 
 #define WCD_MBHC_ADC_HS_THRESHOLD_MV    1700
 #define WCD_MBHC_ADC_HPH_THRESHOLD_MV   75
+/* oplus: below this a "headset" is re-checked with MIC/GND flipped */
+#define TRY_SWITCH_THRESHOLD_MV         700
 #define WCD_MBHC_ADC_MICBIAS_MV         1800
 #define WCD_MBHC_FAKE_INS_RETRY         4
 
@@ -339,8 +341,9 @@ static int wcd_check_cross_conn(struct wcd_mbhc *mbhc)
 	if (mbhc->mbhc_cb->update_cross_conn_thr)
 		mbhc->mbhc_cb->update_cross_conn_thr(mbhc);
 
-	if (hphl_adc_res > mbhc->hphl_cross_conn_thr ||
-	    hphr_adc_res > mbhc->hphr_cross_conn_thr) {
+	/* oplus: half the threshold flags cross connections reliably */
+	if (hphl_adc_res > mbhc->hphl_cross_conn_thr / 2 ||
+	    hphr_adc_res > mbhc->hphr_cross_conn_thr / 2) {
 		plug_type = MBHC_PLUG_TYPE_GND_MIC_SWAP;
 		pr_debug("%s: Cross connection identified\n", __func__);
 	} else {
@@ -515,7 +518,7 @@ static bool wcd_is_special_headset(struct wcd_mbhc *mbhc)
 		/* Wait for 50ms for FSM to update result */
 		msleep(50);
 		output_mv = wcd_measure_adc_once(mbhc, MUX_CTL_IN2P);
-		if (output_mv <= adc_threshold) {
+		if (output_mv >= 0 && output_mv <= adc_threshold) {
 			if (mbhc->force_linein != true) {
 				pr_debug(
 				"%s: Special headset detected in %d msecs\n",
@@ -596,6 +599,28 @@ static void wcd_cancel_hs_detect_plug(struct wcd_mbhc *mbhc,
 }
 
 /* called under codec_resource_lock acquisition */
+static bool wcd_mbhc_adc_enable_micbias(struct wcd_mbhc *mbhc)
+{
+	struct snd_soc_component *component = mbhc->component;
+
+	if (!mbhc->mbhc_cb->mbhc_micbias_control) {
+		pr_err("%s: Mic Bias is not enabled\n", __func__);
+		return false;
+	}
+
+	mbhc->mbhc_cb->mbhc_micbias_control(component, MIC_BIAS_2, MICB_ENABLE);
+	if (mbhc->headset_micbias_alwayon)
+		mbhc->micbias_enable = true;
+	/* oplus: the MICB_CTRL bit is sometimes left off, force it */
+	if (mbhc->mbhc_cb->micbias_enable_status &&
+	    !mbhc->mbhc_cb->micbias_enable_status(mbhc, MIC_BIAS_2)) {
+		pr_info("%s: micbias2 force enable\n", __func__);
+		WCD_MBHC_REG_UPDATE_BITS(WCD_MBHC_MICB_CTRL, 1);
+	}
+	return true;
+}
+
+/* called under codec_resource_lock acquisition */
 static void wcd_mbhc_adc_detect_plug_type(struct wcd_mbhc *mbhc)
 {
 	struct snd_soc_component *component = mbhc->component;
@@ -603,18 +628,16 @@ static void wcd_mbhc_adc_detect_plug_type(struct wcd_mbhc *mbhc)
 	pr_debug("%s: enter\n", __func__);
 	WCD_MBHC_RSC_ASSERT_LOCKED(mbhc);
 
-	if (mbhc->mbhc_cb->hph_pull_down_ctrl)
+	if (mbhc->mbhc_cb->hph_pull_down_ctrl && mbhc->need_cross_conn)
 		mbhc->mbhc_cb->hph_pull_down_ctrl(component, false);
 
 	WCD_MBHC_REG_UPDATE_BITS(WCD_MBHC_DETECTION_DONE, 0);
+	/* oplus: start at 1V for the cross connection check */
+	if (mbhc->need_cross_conn)
+		WCD_MBHC_REG_UPDATE_BITS(WCD_MBHC_MICB2_VOUT, 0x00);
 
-	if (mbhc->mbhc_cb->mbhc_micbias_control) {
-		mbhc->mbhc_cb->mbhc_micbias_control(component, MIC_BIAS_2,
-						    MICB_ENABLE);
-	} else {
-		pr_err("%s: Mic Bias is not enabled\n", __func__);
+	if (!wcd_mbhc_adc_enable_micbias(mbhc))
 		return;
-	}
 
 	/* Re-initialize button press completion object */
 	reinit_completion(&mbhc->btn_press_compl);
@@ -622,11 +645,30 @@ static void wcd_mbhc_adc_detect_plug_type(struct wcd_mbhc *mbhc)
 	pr_debug("%s: leave\n", __func__);
 }
 
+/* oplus: late HS_INS irq on a headphone, re-check it as a headset */
+static void wcd_mech_irq_dwork(struct work_struct *work)
+{
+	struct wcd_mbhc *mbhc = container_of(to_delayed_work(work),
+					     struct wcd_mbhc,
+					     mech_irq_trigger_dwork);
+
+	pr_info("%s: current_plug %d\n", __func__, mbhc->current_plug);
+	if (!wcd_swch_level_remove(mbhc) &&
+	    mbhc->current_plug == MBHC_PLUG_TYPE_HEADPHONE) {
+		WCD_MBHC_RSC_LOCK(mbhc);
+		wcd_mbhc_hs_elec_irq(mbhc, WCD_MBHC_ELEC_HS_INS, false);
+		WCD_MBHC_REG_UPDATE_BITS(WCD_MBHC_DETECTION_DONE, 1);
+		wcd_mbhc_find_plug_and_report(mbhc, MBHC_PLUG_TYPE_HEADSET);
+		WCD_MBHC_RSC_UNLOCK(mbhc);
+	}
+}
+
 static void wcd_micbias_disable(struct wcd_mbhc *mbhc)
 {
 	if (mbhc->micbias_enable) {
-		mbhc->mbhc_cb->mbhc_micb_ctrl_thr_mic(
-			mbhc->component, MIC_BIAS_2, false);
+		if (mbhc->mbhc_cb->mbhc_micb_ctrl_thr_mic)
+			mbhc->mbhc_cb->mbhc_micb_ctrl_thr_mic(
+				mbhc->component, MIC_BIAS_2, false);
 		if (mbhc->mbhc_cb->set_micbias_value)
 			mbhc->mbhc_cb->set_micbias_value(
 					mbhc->component);
@@ -639,6 +681,9 @@ static int wcd_mbhc_get_plug_from_adc(struct wcd_mbhc *mbhc, int adc_result)
 {
 	enum wcd_mbhc_plug_type plug_type = MBHC_PLUG_TYPE_INVALID;
 	u32 hph_thr = 0, hs_thr = 0;
+
+	if (adc_result < 0)
+		return plug_type;
 
 	hs_thr = wcd_mbhc_adc_get_hs_thres(mbhc);
 	hph_thr = wcd_mbhc_adc_get_hph_thres(mbhc);
@@ -667,9 +712,13 @@ static void wcd_correct_swch_plug(struct work_struct *work)
 	int ret = 0;
 	int spl_hs_count = 0;
 	int output_mv = 0;
-	int cross_conn;
+	int cross_conn = 0;
 	int try = 0;
 	int hs_threshold, micbias_mv;
+	int headset_count = 0, headphone_count = 0, high_hph_count = 0;
+	enum wcd_mbhc_plug_type plug_type_second;
+	int output_mv_second;
+	bool swap_type_cnt = false;
 
 	pr_debug("%s: enter\n", __func__);
 
@@ -684,21 +733,66 @@ static void wcd_correct_swch_plug(struct work_struct *work)
 	wcd_mbhc_hs_elec_irq(mbhc, WCD_MBHC_ELEC_HS_INS, false);
 	WCD_MBHC_RSC_UNLOCK(mbhc);
 
-	/* Check for cross connection */
-	do {
-		cross_conn = wcd_check_cross_conn(mbhc);
-		try++;
-	} while (try < mbhc->swap_thr);
+	/*
+	 * oplus: only switches without their own jack detection (DIO4480)
+	 * need the cross connection check; fix it up with the switch here.
+	 */
+	if (mbhc->need_cross_conn && mbhc->mbhc_cfg->swap_gnd_mic) {
+		do {
+			cross_conn = wcd_check_cross_conn(mbhc);
+			try++;
+		} while (try < mbhc->swap_thr);
 
-	if (cross_conn > 0) {
-		plug_type = MBHC_PLUG_TYPE_GND_MIC_SWAP;
-		pr_debug("%s: cross connection found, Plug type %d\n",
-			 __func__, plug_type);
-		goto correct_plug_type;
+		/* close micbias before switching GND and MIC against pops */
+		WCD_MBHC_REG_UPDATE_BITS(WCD_MBHC_MICB_CTRL, 0);
+		msleep(10);
+
+		if (cross_conn > 0)
+			mbhc->mbhc_cfg->swap_gnd_mic(component, true);
+
+		WCD_MBHC_REG_UPDATE_BITS(WCD_MBHC_MICB2_VOUT, 0x22);
+		WCD_MBHC_REG_UPDATE_BITS(WCD_MBHC_MICB_CTRL, 1);
+		msleep(3);
+
+		try = 0;
+		while (try <= mbhc->swap_thr && cross_conn) {
+			cross_conn = wcd_check_cross_conn(mbhc);
+			try++;
+		}
+
+		if (try > mbhc->swap_thr && cross_conn > 0) {
+			pr_info("%s: it's MBHC_PLUG_TYPE_GND_MIC_SWAP\n", __func__);
+			swap_type_cnt = true;
+		}
 	}
+
 	/* Find plug type */
 	output_mv = wcd_measure_adc_continuous(mbhc);
 	plug_type = wcd_mbhc_get_plug_from_adc(mbhc, output_mv);
+	pr_info("%s: output_mv %d, plug_type %d\n", __func__, output_mv, plug_type);
+
+	/* oplus: no clear headset on USB-C, flip MIC/GND and measure again */
+	if ((plug_type != MBHC_PLUG_TYPE_HEADSET ||
+	     output_mv < TRY_SWITCH_THRESHOLD_MV) &&
+	    mbhc->mbhc_cfg->enable_usbc_analog &&
+	    !wcd_swch_level_remove(mbhc) &&
+	    mbhc->mbhc_cfg->swap_gnd_mic &&
+	    mbhc->mbhc_cfg->swap_gnd_mic(component, true)) {
+		msleep(10);
+		output_mv_second = wcd_measure_adc_continuous(mbhc);
+		plug_type_second = wcd_mbhc_get_plug_from_adc(mbhc,
+							      output_mv_second);
+		pr_info("%s: second check output_mv %d, plug_type %d\n",
+			__func__, output_mv_second, plug_type_second);
+		/* not a headset either way, switch back */
+		if (plug_type_second != MBHC_PLUG_TYPE_HEADSET) {
+			mbhc->mbhc_cfg->swap_gnd_mic(component, true);
+			msleep(5);
+		} else {
+			output_mv = output_mv_second;
+			plug_type = plug_type_second;
+		}
+	}
 
 	/*
 	 * Report plug type if it is either headset or headphone
@@ -721,9 +815,12 @@ static void wcd_correct_swch_plug(struct work_struct *work)
 		WCD_MBHC_REG_UPDATE_BITS(WCD_MBHC_ADC_MODE, 0);
 		WCD_MBHC_REG_UPDATE_BITS(WCD_MBHC_ADC_EN, 0);
 		WCD_MBHC_REG_UPDATE_BITS(WCD_MBHC_DETECTION_DONE, 1);
+		/* oplus: a USB-C headset needs no correction loop */
+		if (mbhc->mbhc_cfg->enable_usbc_analog &&
+		    mbhc->current_plug == MBHC_PLUG_TYPE_HEADSET)
+			goto enable_supply;
 	}
 
-correct_plug_type:
 	/*
 	 * Callback to disable BCS slow insertion detection
 	 */
@@ -756,6 +853,8 @@ correct_plug_type:
 		 * btn press/release for HEADSET type during correct work.
 		 */
 		output_mv = wcd_measure_adc_once(mbhc, MUX_CTL_IN2P);
+		if (output_mv < 0)
+			continue;
 
 		/*
 		 * instead of hogging system by contineous polling, wait for
@@ -777,11 +876,15 @@ correct_plug_type:
 			}
 		}
 
+		if (output_mv < 0)
+			continue;
+
 		if (mbhc->mbhc_cb->hph_pa_on_status)
 			is_pa_on = mbhc->mbhc_cb->hph_pa_on_status(
 					mbhc->component);
 
-		if ((output_mv <= hs_threshold) &&
+		if (mbhc->need_cross_conn && !swap_type_cnt &&
+		    (output_mv <= hs_threshold) &&
 		    (!is_pa_on)) {
 			/* Check for cross connection*/
 			ret = wcd_check_cross_conn(mbhc);
@@ -801,7 +904,17 @@ correct_plug_type:
 					 */
 					pr_debug("%s: switch did not work\n",
 						 __func__);
-					plug_type = MBHC_PLUG_TYPE_GND_MIC_SWAP;
+					/*
+					 * oplus: no cross connection at first,
+					 * a special headphone; trust the ADC.
+					 */
+					if (!cross_conn &&
+					    mbhc->mbhc_cfg->enable_usbc_analog &&
+					    !wcd_swch_level_remove(mbhc))
+						plug_type = wcd_mbhc_get_plug_from_adc(
+								mbhc, output_mv);
+					else
+						plug_type = MBHC_PLUG_TYPE_GND_MIC_SWAP;
 					goto report;
 				} else {
 					plug_type = MBHC_PLUG_TYPE_GND_MIC_SWAP;
@@ -839,12 +952,22 @@ correct_plug_type:
 			pr_debug("%s: cable is extension cable\n", __func__);
 			plug_type = MBHC_PLUG_TYPE_HIGH_HPH;
 			wrk_complete = true;
+			/* oplus: stop early on a plain high impedance plug */
+			high_hph_count++;
+			if (high_hph_count == HIGH_HPH_DETECT_RETRY_CNT &&
+			    !headset_count && !headphone_count)
+				break;
+			continue;
 		} else {
 			pr_debug("%s: cable might be headset: %d\n", __func__,
 				 plug_type);
 			if (plug_type != MBHC_PLUG_TYPE_GND_MIC_SWAP) {
 				plug_type = wcd_mbhc_get_plug_from_adc(
 						mbhc, output_mv);
+				if (plug_type == MBHC_PLUG_TYPE_HEADPHONE)
+					headphone_count++;
+				if (plug_type == MBHC_PLUG_TYPE_HEADSET)
+					headset_count++;
 				if (!spl_hs_reported &&
 				    spl_hs_count == WCD_MBHC_SPL_HS_CNT) {
 					spl_hs_reported = true;
@@ -870,7 +993,19 @@ correct_plug_type:
 						((spl_hs_count ==
 							WCD_MBHC_SPL_HS_CNT) ?
 							"special ":""));
+					/* oplus: a headphone must read so 5 times */
+					if (plug_type == MBHC_PLUG_TYPE_HEADPHONE &&
+					    headphone_count < 5)
+						continue;
 					goto report;
+				}
+				if (mbhc->current_plug == MBHC_PLUG_TYPE_HEADSET &&
+				    !wcd_swch_level_remove(mbhc)) {
+					if (headphone_count == 6)
+						goto report;
+					if (plug_type == MBHC_PLUG_TYPE_HEADSET &&
+					    headset_count == 6)
+						break;
 				}
 			}
 			wrk_complete = false;
@@ -917,9 +1052,22 @@ report:
 	WCD_MBHC_REG_UPDATE_BITS(WCD_MBHC_ADC_EN, 0);
 
 	WCD_MBHC_RSC_LOCK(mbhc);
+	/* oplus: report the removal of a plug type that got corrected */
+	if (!wcd_swch_level_remove(mbhc) &&
+	    ((mbhc->current_plug == MBHC_PLUG_TYPE_HEADSET &&
+	      (plug_type == MBHC_PLUG_TYPE_HEADPHONE ||
+	       plug_type == MBHC_PLUG_TYPE_HIGH_HPH)) ||
+	     (mbhc->current_plug == MBHC_PLUG_TYPE_HEADPHONE &&
+	      plug_type == MBHC_PLUG_TYPE_HIGH_HPH)))
+		wcd_mbhc_report_plug(mbhc, 0,
+			mbhc->current_plug == MBHC_PLUG_TYPE_HEADSET ?
+			SND_JACK_HEADSET : SND_JACK_HEADPHONE);
 	wcd_mbhc_find_plug_and_report(mbhc, plug_type);
 	WCD_MBHC_RSC_UNLOCK(mbhc);
 enable_supply:
+	/* oplus: let a headset settle before buttons are enabled */
+	if (plug_type == MBHC_PLUG_TYPE_HEADSET)
+		msleep(500);
 	/*
 	 * Set DETECTION_DONE bit for HEADSET and ANC_HEADPHONE,
 	 * so that btn press/release interrupt can be generated.
@@ -1131,6 +1279,13 @@ static irqreturn_t wcd_mbhc_adc_hs_ins_irq(int irq, void *data)
 	 * headset not headphone.
 	 */
 	if (mbhc->current_plug == MBHC_PLUG_TYPE_HEADPHONE) {
+		if (mbhc->irq_trigger_enable) {
+			/* oplus: re-check it once the plug settled */
+			WCD_MBHC_RSC_UNLOCK(mbhc);
+			schedule_delayed_work(&mbhc->mech_irq_trigger_dwork,
+					      msecs_to_jiffies(200));
+			return IRQ_HANDLED;
+		}
 		wcd_mbhc_hs_elec_irq(mbhc, WCD_MBHC_ELEC_HS_INS, false);
 		WCD_MBHC_REG_UPDATE_BITS(WCD_MBHC_DETECTION_DONE, 1);
 		wcd_mbhc_find_plug_and_report(mbhc, MBHC_PLUG_TYPE_HEADSET);
@@ -1179,5 +1334,6 @@ void wcd_mbhc_adc_init(struct wcd_mbhc *mbhc)
 	}
 	mbhc->mbhc_fn = &mbhc_fn;
 	INIT_WORK(&mbhc->correct_plug_swch, wcd_correct_swch_plug);
+	INIT_DELAYED_WORK(&mbhc->mech_irq_trigger_dwork, wcd_mech_irq_dwork);
 }
 EXPORT_SYMBOL(wcd_mbhc_adc_init);

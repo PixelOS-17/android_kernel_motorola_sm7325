@@ -5043,7 +5043,8 @@ static bool msm_usbc_swap_gnd_mic(struct snd_soc_component *component, bool acti
 	if (!pdata->fsa_handle)
 		return false;
 
-	return fsa4480_switch_event(pdata->fsa_handle, FSA_MIC_GND_SWAP);
+	/* true when swapped, the oplus MBHC flip check relies on it */
+	return fsa4480_switch_event(pdata->fsa_handle, FSA_MIC_GND_SWAP) == 0;
 }
 
 static bool msm_swap_gnd_mic(struct snd_soc_component *component, bool active)

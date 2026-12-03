@@ -2167,6 +2167,8 @@ static int wcd938x_event_notify(struct notifier_block *block,
 						     NULL);
 		wcd938x->mbhc->wcd_mbhc.deinit_in_progress = true;
 		mbhc = &wcd938x->mbhc->wcd_mbhc;
+		/* lets MBHC report a removal it missed during the SSR */
+		mbhc->plug_before_ssr = mbhc->current_plug;
 		if(mbhc->mbhc_cfg)
 			wcd938x->usbc_hs_status = get_usbc_hs_status(component,
 							mbhc->mbhc_cfg);
