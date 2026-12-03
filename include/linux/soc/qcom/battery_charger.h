@@ -18,11 +18,10 @@ enum bc_hboost_event {
 	VMAX_CLAMP,
 };
 
-#if IS_ENABLED(CONFIG_QTI_BATTERY_CHARGER)
+/* the oplus SM8350 charger provides this one too */
+#if IS_ENABLED(CONFIG_QTI_BATTERY_CHARGER) || IS_ENABLED(CONFIG_OPLUS_SM8350_CHARGER)
 int qti_battery_charger_get_prop(const char *name,
 				enum battery_charger_prop prop_id, int *val);
-int register_hboost_event_notifier(struct notifier_block *nb);
-int unregister_hboost_event_notifier(struct notifier_block *nb);
 #else
 static inline int
 qti_battery_charger_get_prop(const char *name,
@@ -30,7 +29,12 @@ qti_battery_charger_get_prop(const char *name,
 {
 	return -EINVAL;
 }
+#endif
 
+#if IS_ENABLED(CONFIG_QTI_BATTERY_CHARGER)
+int register_hboost_event_notifier(struct notifier_block *nb);
+int unregister_hboost_event_notifier(struct notifier_block *nb);
+#else
 static inline int register_hboost_event_notifier(struct notifier_block *nb)
 {
 	return -EOPNOTSUPP;
