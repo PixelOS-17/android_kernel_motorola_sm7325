@@ -204,6 +204,17 @@ config SND_USB_AUDIO_QMI
 	  To compile this driver as a module, choose M here: the module
 	  will be called snd-usb-audio-qmi.
 
+config SND_USB_AUDIO_QMI_LEGACY
+	bool "Qualcomm USB audio offload for the downstream ADSP audio stack"
+	depends on QCOM_QMI_HELPERS && SND_USB_AUDIO=y && !SND_USB_AUDIO_QMI
+	depends on USB_XHCI_HCD=y && USB_XHCI_SIDEBAND
+	help
+	  Say Y here on SoCs that run the downstream msm-dai-q6 audio stack
+	  (for example lahaina with the 5.4-era audio techpack). The ADSP's
+	  USB audio backend asks this QMI service for the xHCI transfer and
+	  event rings of a USB audio device, then streams to it directly.
+	  It binds to the qcom,usb-audio-qmi-dev DT node.
+
 source "sound/usb/line6/Kconfig"
 
 endif	# SND_USB
