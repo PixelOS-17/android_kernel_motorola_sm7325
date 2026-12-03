@@ -38,3 +38,6 @@ obj-y				+= samsung/
 obj-y				+= smccc/
 obj-y				+= tegra/
 obj-y				+= xilinx/
+
+# Downstream vendor drivers
+obj-$(CONFIG_QTEE_SHM_BRIDGE) += qtee_shmbridge.o
