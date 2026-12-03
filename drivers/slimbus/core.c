@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
  * Copyright (c) 2011-2017, The Linux Foundation
+ * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/kernel.h>
@@ -33,7 +34,7 @@ static const struct slim_device_id *slim_match(const struct slim_device_id *id,
 static int slim_device_match(struct device *dev, const struct device_driver *drv)
 {
 	struct slim_device *sbdev = to_slim_device(dev);
-	const struct slim_driver *sbdrv = to_slim_driver(drv);
+	struct slim_driver *sbdrv = to_slim_driver(drv);
 
 	/* Attempt an OF style match first */
 	if (of_driver_match_device(dev, drv))
@@ -95,12 +96,12 @@ static void slim_device_remove(struct device *dev)
 
 static int slim_device_uevent(const struct device *dev, struct kobj_uevent_env *env)
 {
-	const struct slim_device *sbdev = to_slim_device(dev);
+	struct slim_device *sbdev = to_slim_device(dev);
 
 	return add_uevent_var(env, "MODALIAS=slim:%s", dev_name(&sbdev->dev));
 }
 
-const struct bus_type slimbus_bus = {
+struct bus_type slimbus_bus = {
 	.name		= "slimbus",
 	.match		= slim_device_match,
 	.probe		= slim_device_probe,
@@ -160,14 +161,15 @@ static int slim_add_device(struct slim_controller *ctrl,
 	sbdev->ctrl = ctrl;
 	INIT_LIST_HEAD(&sbdev->stream_list);
 	spin_lock_init(&sbdev->stream_list_lock);
+	mutex_init(&ctrl->stream_lock);
 	sbdev->dev.of_node = of_node_get(node);
 	sbdev->dev.fwnode = of_fwnode_handle(node);
 
-	dev_set_name(&sbdev->dev, "%x:%x:%x:%x",
+	dev_set_name(&sbdev->dev, "%x:%x:%x:%x%s",
 				  sbdev->e_addr.manf_id,
 				  sbdev->e_addr.prod_code,
 				  sbdev->e_addr.dev_index,
-				  sbdev->e_addr.instance);
+				  sbdev->e_addr.instance, EXTRA_CHAR);
 
 	return device_register(&sbdev->dev);
 }
@@ -305,6 +307,23 @@ int slim_unregister_controller(struct slim_controller *ctrl)
 }
 EXPORT_SYMBOL_GPL(slim_unregister_controller);
 
+/*
+ * slim_vote_for_suspend : initiate immediate suspend.
+ * @sb: client handle requesting the address.
+ *
+ * return zero in case of suspended success.
+ */
+int slim_vote_for_suspend(struct slim_device *sbdev)
+{
+	struct slim_controller *ctrl = sbdev->ctrl;
+
+	if (!ctrl)
+		return -EINVAL;
+
+	return ctrl->suspend_slimbus(ctrl);
+}
+EXPORT_SYMBOL(slim_vote_for_suspend);
+
 /**
  * slim_report_absent() - Controller calls this function when a device
  *	reports absent, OR when the device cannot be communicated with
@@ -328,8 +347,7 @@ void slim_report_absent(struct slim_device *sbdev)
 }
 EXPORT_SYMBOL_GPL(slim_report_absent);
 
-static bool slim_eaddr_equal(const struct slim_eaddr *a,
-			     const struct slim_eaddr *b)
+static bool slim_eaddr_equal(struct slim_eaddr *a, struct slim_eaddr *b)
 {
 	return (a->manf_id == b->manf_id &&
 		a->prod_code == b->prod_code &&
@@ -342,7 +360,7 @@ static int slim_match_dev(struct device *dev, const void *data)
 	const struct slim_eaddr *e_addr = data;
 	struct slim_device *sbdev = to_slim_device(dev);
 
-	return slim_eaddr_equal(&sbdev->e_addr, e_addr);
+	return slim_eaddr_equal(&sbdev->e_addr, (struct slim_eaddr *)e_addr);
 }
 
 static struct slim_device *find_slim_device(struct slim_controller *ctrl,
@@ -387,13 +405,21 @@ struct slim_device *slim_get_device(struct slim_controller *ctrl,
 }
 EXPORT_SYMBOL_GPL(slim_get_device);
 
+static int of_slim_match_dev(struct device *dev, const void *data)
+{
+	const struct device_node *np = data;
+	struct slim_device *sbdev = to_slim_device(dev);
+
+	return (sbdev->dev.of_node == np);
+}
+
 static struct slim_device *of_find_slim_device(struct slim_controller *ctrl,
 					       struct device_node *np)
 {
 	struct slim_device *sbdev;
 	struct device *dev;
 
-	dev = device_find_child(ctrl->dev, np, device_match_of_node);
+	dev = device_find_child(ctrl->dev, np, of_slim_match_dev);
 	if (dev) {
 		sbdev = to_slim_device(dev);
 		return sbdev;
@@ -421,9 +447,15 @@ EXPORT_SYMBOL_GPL(of_slim_get_device);
 static int slim_device_alloc_laddr(struct slim_device *sbdev,
 				   bool report_present)
 {
-	struct slim_controller *ctrl = sbdev->ctrl;
+	struct slim_controller *ctrl;
 	u8 laddr;
 	int ret;
+
+	ctrl = sbdev->ctrl;
+	if (!ctrl) {
+		pr_err("%s: slim_controller is NULL\n", __func__);
+		return -EINVAL;
+	}
 
 	mutex_lock(&ctrl->lock);
 	if (ctrl->get_laddr) {
@@ -487,6 +519,14 @@ int slim_device_report_present(struct slim_controller *ctrl,
 	int ret;
 
 	ret = pm_runtime_get_sync(ctrl->dev);
+	if (ret < 0) {
+		dev_err(ctrl->dev, "slim %s: PM get_sync failed ret :%d\n",
+			__func__, ret);
+		pm_runtime_put_noidle(ctrl->dev);
+		/* Set device in suspended since resume failed */
+		pm_runtime_set_suspended(ctrl->dev);
+		return ret;
+	}
 
 	if (ctrl->sched.clk_state != SLIM_CLK_ACTIVE) {
 		dev_err(ctrl->dev, "slim ctrl not active,state:%d, ret:%d\n",
