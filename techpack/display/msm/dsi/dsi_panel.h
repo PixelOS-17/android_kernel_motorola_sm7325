@@ -324,9 +324,17 @@ struct dsi_panel {
 	struct brightness_alpha_pair *fod_dim_lut;
 	unsigned int fod_dim_lut_len;
 	u8 fod_dim_alpha;
+	/* oplus: AOD brightness, 1 = low (default), 0 = high */
+	u32 aod_light_mode;
 	struct dsi_panel_calib_data calib_data;
 	struct dsi_panel_i2c_config i2c_config;
 };
+
+static inline bool dsi_panel_in_lp(struct dsi_panel *panel)
+{
+	return panel->power_mode == SDE_MODE_DPMS_LP1 ||
+	       panel->power_mode == SDE_MODE_DPMS_LP2;
+}
 
 static inline bool dsi_panel_ulps_feature_enabled(struct dsi_panel *panel)
 {
@@ -394,6 +402,8 @@ int dsi_panel_set_lp1(struct dsi_panel *panel);
 int dsi_panel_set_lp2(struct dsi_panel *panel);
 
 int dsi_panel_set_nolp(struct dsi_panel *panel);
+
+int dsi_panel_set_aod_light_mode(struct dsi_panel *panel, u32 mode);
 
 int dsi_panel_prepare(struct dsi_panel *panel);
 

@@ -4342,6 +4342,7 @@ struct dsi_panel *dsi_panel_get(struct device *parent,
 		DSI_DEBUG("failed to parse esd config, rc=%d\n", rc);
 
 	dsi_panel_parse_fod_dim_lut(panel, &panel->utils);
+	panel->aod_light_mode = 1;
 
 	rc = dsi_panel_vreg_get(panel);
 	if (rc) {
@@ -5035,6 +5036,33 @@ error:
 	return rc;
 }
 
+/* oplus: the AOD brightness set, sent after LP1 like 5.4. Caller holds panel_lock. */
+static int dsi_panel_send_aod_light_mode(struct dsi_panel *panel)
+{
+	int rc = dsi_panel_tx_cmd_set(panel, panel->aod_light_mode == 1 ?
+			DSI_CMD_SET_AOD_LOW_LIGHT_MODE :
+			DSI_CMD_SET_AOD_HIGH_LIGHT_MODE);
+
+	if (rc)
+		DSI_ERR("[%s] failed to send the AOD light mode cmds, rc=%d\n",
+		       panel->name, rc);
+	return rc;
+}
+
+/* oplus: aod_light_mode_set, applied now when in AOD. Caller has the DSI clocks on. */
+int dsi_panel_set_aod_light_mode(struct dsi_panel *panel, u32 mode)
+{
+	int rc = 0;
+
+	mutex_lock(&panel->panel_lock);
+	panel->aod_light_mode = mode;
+	if (panel->panel_initialized && dsi_panel_in_lp(panel))
+		rc = dsi_panel_send_aod_light_mode(panel);
+	mutex_unlock(&panel->panel_lock);
+
+	return rc;
+}
+
 int dsi_panel_set_lp1(struct dsi_panel *panel)
 {
 	int rc = 0;
@@ -5065,6 +5093,8 @@ int dsi_panel_set_lp1(struct dsi_panel *panel)
 	if (rc)
 		DSI_ERR("[%s] failed to send DSI_CMD_SET_LP1 cmd, rc=%d\n",
 		       panel->name, rc);
+	else
+		dsi_panel_send_aod_light_mode(panel);
 exit:
 	mutex_unlock(&panel->panel_lock);
 	return rc;
