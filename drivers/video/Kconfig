@@ -89,4 +89,9 @@ endif
 
 source "drivers/gpu/trace/Kconfig"
 
+
+source "drivers/gpu/msm/Kconfig"
+
+source "techpack/display/Kconfig"
+
 endmenu
