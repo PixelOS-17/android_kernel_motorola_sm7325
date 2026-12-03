@@ -307,6 +307,14 @@ enum dsi_cmd_set_type {
 	DSI_CMD_SET_HBM_EXIT_SWITCH,
 	/* oplus: ams662zs01 per-fps panel setup, 90Hz has no timing-switch set */
 	DSI_CMD_SET_FPS_SWITCH,
+	/* oplus: fingerprint HBM, normal and from AOD */
+	DSI_CMD_SET_HBM_ON,
+	DSI_CMD_SET_HBM_OFF,
+	DSI_CMD_SET_AOD_HBM_ON,
+	DSI_CMD_SET_AOD_HBM_OFF,
+	/* oplus: AOD brightness, picked by the ambient light (aod_light_mode_set) */
+	DSI_CMD_SET_AOD_HIGH_LIGHT_MODE,
+	DSI_CMD_SET_AOD_LOW_LIGHT_MODE,
 	DSI_CMD_SET_MAX
 };
 
