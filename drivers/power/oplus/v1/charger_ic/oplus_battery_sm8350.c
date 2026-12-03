@@ -341,7 +341,7 @@ static void handle_oem_read_buffer(struct battery_chg_dev *bcdev,
 	u32 buf_len;
 
 	if (len > sizeof(bcdev->read_buffer_dump)) {
-		pr_err("Incorrect length received: %zu expected: %u\n", len,
+		pr_err("Incorrect length received: %zu expected: %zu\n", len,
 		sizeof(bcdev->read_buffer_dump));
 		return;
 	}
@@ -440,7 +440,7 @@ static void handle_bcc_read_buffer(struct battery_chg_dev *bcdev,
 		sizeof(bcdev->read_buffer_dump));*/
 
 	if (len > sizeof(bcdev->bcc_read_buffer_dump)) {
-		pr_err("Incorrect length received: %zu expected: %u\n", len,
+		pr_err("Incorrect length received: %zu expected: %zu\n", len,
 		sizeof(bcdev->bcc_read_buffer_dump));
 		complete(&bcdev->bcc_read_ack);
 		return;
@@ -500,7 +500,7 @@ static int oplus_get_bcc_parameters_from_adsp(char *buf)
 	int ret = 0;
 	struct oplus_chg_chip *chip = g_oplus_chip;
 	struct battery_chg_dev *bcdev = NULL;
-	u8 tmpbuf[PAGE_SIZE] = {0};
+	u8 tmpbuf[BCC_PAGE_SIZE] = {0};
 	int len = 0;
 	int i = 0;
 	int idx = 0;
@@ -561,7 +561,7 @@ static int oplus_set_bcc_debug_parameters(const char *buf)
 				__func__, bcc_debug_mode);
 		}
 		strncpy(bcc_debug_buf, buf + BCC_DEBUG_PARAM_SIZE, BCC_PAGE_SIZE);
-		printk(KERN_ERR "%s bcc_debug_buf:%s, temp_buf\n",
+		printk(KERN_ERR "%s bcc_debug_buf:%s, temp_buf:%s\n",
 			__func__, bcc_debug_buf, temp_buf);
 		return ret;
 	}
@@ -2038,7 +2038,7 @@ void handle_fastchg_usb(int plug_in)
 			}
 		}
 		bcdev->hvdcp_detach_time = cpu_clock(smp_processor_id()) / CPU_CLOCK_TIME_MS;
-		printk(KERN_ERR "!!! %s: the hvdcp_detach_time:%lu, detect time %lu \n", __func__, bcdev->hvdcp_detach_time, bcdev->hvdcp_detect_time);
+		printk(KERN_ERR "!!! %s: the hvdcp_detach_time:%llu, detect time %llu \n", __func__, bcdev->hvdcp_detach_time, bcdev->hvdcp_detect_time);
 		if (bcdev->hvdcp_detach_time - bcdev->hvdcp_detect_time <= OPLUS_HVDCP_DETECT_TO_DETACH_TIME) {
 			bcdev->hvdcp_disable = true;
 			schedule_delayed_work(&bcdev->hvdcp_disable_work, OPLUS_HVDCP_DISABLE_INTERVAL);
@@ -2894,18 +2894,17 @@ static enum power_supply_property usb_props[] = {
 	POWER_SUPPLY_PROP_TEMP,
 };
 
-static enum power_supply_usb_type usb_psy_supported_types[] = {
-	POWER_SUPPLY_USB_TYPE_UNKNOWN,
-	POWER_SUPPLY_USB_TYPE_SDP,
-	POWER_SUPPLY_USB_TYPE_DCP,
-	POWER_SUPPLY_USB_TYPE_CDP,
-	POWER_SUPPLY_USB_TYPE_ACA,
-	POWER_SUPPLY_USB_TYPE_C,
-	POWER_SUPPLY_USB_TYPE_PD,
-	POWER_SUPPLY_USB_TYPE_PD_DRP,
-	POWER_SUPPLY_USB_TYPE_PD_PPS,
-	POWER_SUPPLY_USB_TYPE_APPLE_BRICK_ID,
-};
+#define USB_PSY_SUPPORTED_TYPES				\
+	(BIT(POWER_SUPPLY_USB_TYPE_UNKNOWN) |		\
+	 BIT(POWER_SUPPLY_USB_TYPE_SDP) |		\
+	 BIT(POWER_SUPPLY_USB_TYPE_DCP) |		\
+	 BIT(POWER_SUPPLY_USB_TYPE_CDP) |		\
+	 BIT(POWER_SUPPLY_USB_TYPE_ACA) |		\
+	 BIT(POWER_SUPPLY_USB_TYPE_C) |		\
+	 BIT(POWER_SUPPLY_USB_TYPE_PD) |		\
+	 BIT(POWER_SUPPLY_USB_TYPE_PD_DRP) |		\
+	 BIT(POWER_SUPPLY_USB_TYPE_PD_PPS) |		\
+	 BIT(POWER_SUPPLY_USB_TYPE_APPLE_BRICK_ID))
 
 static struct power_supply_desc usb_psy_desc = {
 	.name			= "usb",
@@ -2918,8 +2917,7 @@ static struct power_supply_desc usb_psy_desc = {
 	.num_properties		= ARRAY_SIZE(usb_props),
 	.get_property		= usb_psy_get_prop,
 	.set_property		= usb_psy_set_prop,
-	.usb_types		= usb_psy_supported_types,
-	.num_usb_types		= ARRAY_SIZE(usb_psy_supported_types),
+	.usb_types		= USB_PSY_SUPPORTED_TYPES,
 	.property_is_writeable	= usb_psy_prop_is_writeable,
 };
 
@@ -3307,7 +3305,7 @@ static int battery_chg_init_psy(struct battery_chg_dev *bcdev)
 	int rc;
 
 	psy_cfg.drv_data = bcdev;
-	psy_cfg.of_node = bcdev->dev->of_node;
+	psy_cfg.fwnode = of_fwnode_handle(bcdev->dev->of_node);
 	bcdev->psy_list[PSY_TYPE_BATTERY].psy =
 		devm_power_supply_register(bcdev->dev, &batt_psy_desc,
 						&psy_cfg);
@@ -3511,8 +3509,8 @@ out:
 	return rc;
 }
 
-static ssize_t wireless_fw_version_show(struct class *c,
-					struct class_attribute *attr,
+static ssize_t wireless_fw_version_show(const struct class *c,
+					const struct class_attribute *attr,
 					char *buf)
 {
 	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
@@ -3534,8 +3532,8 @@ static ssize_t wireless_fw_version_show(struct class *c,
 }
 static CLASS_ATTR_RO(wireless_fw_version);
 
-static ssize_t wireless_fw_force_update_store(struct class *c,
-					struct class_attribute *attr,
+static ssize_t wireless_fw_force_update_store(const struct class *c,
+					const struct class_attribute *attr,
 					const char *buf, size_t count)
 {
 	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
@@ -3554,8 +3552,8 @@ static ssize_t wireless_fw_force_update_store(struct class *c,
 }
 static CLASS_ATTR_WO(wireless_fw_force_update);
 
-static ssize_t wireless_fw_update_store(struct class *c,
-					struct class_attribute *attr,
+static ssize_t wireless_fw_update_store(const struct class *c,
+					const struct class_attribute *attr,
 					const char *buf, size_t count)
 {
 	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
@@ -3574,8 +3572,8 @@ static ssize_t wireless_fw_update_store(struct class *c,
 }
 static CLASS_ATTR_WO(wireless_fw_update);
 
-static ssize_t usb_typec_compliant_show(struct class *c,
-				struct class_attribute *attr, char *buf)
+static ssize_t usb_typec_compliant_show(const struct class *c,
+				const struct class_attribute *attr, char *buf)
 {
 	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
 						battery_class);
@@ -3591,8 +3589,8 @@ static ssize_t usb_typec_compliant_show(struct class *c,
 }
 static CLASS_ATTR_RO(usb_typec_compliant);
 
-static ssize_t usb_real_type_show(struct class *c,
-				struct class_attribute *attr, char *buf)
+static ssize_t usb_real_type_show(const struct class *c,
+				const struct class_attribute *attr, char *buf)
 {
 	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
 						battery_class);
@@ -3608,7 +3606,7 @@ static ssize_t usb_real_type_show(struct class *c,
 }
 static CLASS_ATTR_RO(usb_real_type);
 
-static ssize_t restrict_cur_store(struct class *c, struct class_attribute *attr,
+static ssize_t restrict_cur_store(const struct class *c, const struct class_attribute *attr,
 				const char *buf, size_t count)
 {
 	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
@@ -3632,7 +3630,7 @@ static ssize_t restrict_cur_store(struct class *c, struct class_attribute *attr,
 	return count;
 }
 
-static ssize_t restrict_cur_show(struct class *c, struct class_attribute *attr,
+static ssize_t restrict_cur_show(const struct class *c, const struct class_attribute *attr,
 				char *buf)
 {
 	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
@@ -3642,7 +3640,7 @@ static ssize_t restrict_cur_show(struct class *c, struct class_attribute *attr,
 }
 static CLASS_ATTR_RW(restrict_cur);
 
-static ssize_t restrict_chg_store(struct class *c, struct class_attribute *attr,
+static ssize_t restrict_chg_store(const struct class *c, const struct class_attribute *attr,
 				const char *buf, size_t count)
 {
 	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
@@ -3662,7 +3660,7 @@ static ssize_t restrict_chg_store(struct class *c, struct class_attribute *attr,
 	return count;
 }
 
-static ssize_t restrict_chg_show(struct class *c, struct class_attribute *attr,
+static ssize_t restrict_chg_show(const struct class *c, const struct class_attribute *attr,
 				char *buf)
 {
 	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
@@ -3672,7 +3670,7 @@ static ssize_t restrict_chg_show(struct class *c, struct class_attribute *attr,
 }
 static CLASS_ATTR_RW(restrict_chg);
 
-static ssize_t fake_soc_store(struct class *c, struct class_attribute *attr,
+static ssize_t fake_soc_store(const struct class *c, const struct class_attribute *attr,
 				const char *buf, size_t count)
 {
 	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
@@ -3692,7 +3690,7 @@ static ssize_t fake_soc_store(struct class *c, struct class_attribute *attr,
 	return count;
 }
 
-static ssize_t fake_soc_show(struct class *c, struct class_attribute *attr,
+static ssize_t fake_soc_show(const struct class *c, const struct class_attribute *attr,
 				char *buf)
 {
 	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
@@ -3702,8 +3700,8 @@ static ssize_t fake_soc_show(struct class *c, struct class_attribute *attr,
 }
 static CLASS_ATTR_RW(fake_soc);
 
-static ssize_t wireless_boost_en_store(struct class *c,
-					struct class_attribute *attr,
+static ssize_t wireless_boost_en_store(const struct class *c,
+					const struct class_attribute *attr,
 					const char *buf, size_t count)
 {
 	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
@@ -3722,8 +3720,8 @@ static ssize_t wireless_boost_en_store(struct class *c,
 	return count;
 }
 
-static ssize_t wireless_boost_en_show(struct class *c,
-					struct class_attribute *attr, char *buf)
+static ssize_t wireless_boost_en_show(const struct class *c,
+					const struct class_attribute *attr, char *buf)
 {
 	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
 						battery_class);
@@ -3738,8 +3736,8 @@ static ssize_t wireless_boost_en_show(struct class *c,
 }
 static CLASS_ATTR_RW(wireless_boost_en);
 
-static ssize_t moisture_detection_en_store(struct class *c,
-					struct class_attribute *attr,
+static ssize_t moisture_detection_en_store(const struct class *c,
+					const struct class_attribute *attr,
 					const char *buf, size_t count)
 {
 	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
@@ -3758,8 +3756,8 @@ static ssize_t moisture_detection_en_store(struct class *c,
 	return count;
 }
 
-static ssize_t moisture_detection_en_show(struct class *c,
-					struct class_attribute *attr, char *buf)
+static ssize_t moisture_detection_en_show(const struct class *c,
+					const struct class_attribute *attr, char *buf)
 {
 	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
 						battery_class);
@@ -3775,8 +3773,8 @@ static ssize_t moisture_detection_en_show(struct class *c,
 }
 static CLASS_ATTR_RW(moisture_detection_en);
 
-static ssize_t moisture_detection_status_show(struct class *c,
-					struct class_attribute *attr, char *buf)
+static ssize_t moisture_detection_status_show(const struct class *c,
+					const struct class_attribute *attr, char *buf)
 {
 	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
 						battery_class);
@@ -3792,8 +3790,8 @@ static ssize_t moisture_detection_status_show(struct class *c,
 }
 static CLASS_ATTR_RO(moisture_detection_status);
 
-static ssize_t resistance_show(struct class *c,
-					struct class_attribute *attr, char *buf)
+static ssize_t resistance_show(const struct class *c,
+					const struct class_attribute *attr, char *buf)
 {
 	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
 						battery_class);
@@ -3808,7 +3806,7 @@ static ssize_t resistance_show(struct class *c,
 }
 static CLASS_ATTR_RO(resistance);
 
-static ssize_t soh_show(struct class *c, struct class_attribute *attr,
+static ssize_t soh_show(const struct class *c, const struct class_attribute *attr,
 			char *buf)
 {
 	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
@@ -3824,7 +3822,7 @@ static ssize_t soh_show(struct class *c, struct class_attribute *attr,
 }
 static CLASS_ATTR_RO(soh);
 
-static ssize_t ship_mode_en_store(struct class *c, struct class_attribute *attr,
+static ssize_t ship_mode_en_store(const struct class *c, const struct class_attribute *attr,
 				const char *buf, size_t count)
 {
 	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
@@ -3836,7 +3834,7 @@ static ssize_t ship_mode_en_store(struct class *c, struct class_attribute *attr,
 	return count;
 }
 
-static ssize_t ship_mode_en_show(struct class *c, struct class_attribute *attr,
+static ssize_t ship_mode_en_show(const struct class *c, const struct class_attribute *attr,
 				char *buf)
 {
 	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
@@ -3869,7 +3867,7 @@ ATTRIBUTE_GROUPS(battery_class);
 static void battery_chg_add_debugfs(struct battery_chg_dev *bcdev)
 {
 	int rc;
-	struct dentry *dir, *file;
+	struct dentry *dir;
 
 	dir = debugfs_create_dir("battery_charger", NULL);
 	if (IS_ERR(dir)) {
@@ -3879,19 +3877,9 @@ static void battery_chg_add_debugfs(struct battery_chg_dev *bcdev)
 		return;
 	}
 
-	file = debugfs_create_bool("block_tx", 0600, dir, &bcdev->block_tx);
-	if (IS_ERR(file)) {
-		rc = PTR_ERR(file);
-		pr_err("Failed to create block_tx debugfs file, rc=%d\n",
-			rc);
-		goto error;
-	}
+	debugfs_create_bool("block_tx", 0600, dir, &bcdev->block_tx);
 
 	bcdev->debugfs_dir = dir;
-
-	return;
-error:
-	debugfs_remove_recursive(dir);
 }
 #else
 static void battery_chg_add_debugfs(struct battery_chg_dev *bcdev) { }
@@ -4486,7 +4474,7 @@ static int oplus_usbtemp_iio_init(struct oplus_chg_chip *chip)
 		if (IS_ERR(bcdev->iio.usbtemp_v_chan)) {
 			rc = PTR_ERR(bcdev->iio.usbtemp_v_chan);
 			if (rc != -EPROBE_DEFER)
-				dev_err(bcdev->dev, "usb_temp_adc  get  error, %ld\n",	rc);
+				dev_err(bcdev->dev, "usb_temp_adc  get  error, %d\n",	rc);
 				bcdev->iio.usbtemp_v_chan = NULL;
 				return rc;
 		}
@@ -4501,7 +4489,7 @@ static int oplus_usbtemp_iio_init(struct oplus_chg_chip *chip)
 		if (IS_ERR(bcdev->iio.usbtemp_sup_v_chan)) {
 			rc = PTR_ERR(bcdev->iio.usbtemp_sup_v_chan);
 			if (rc != -EPROBE_DEFER)
-				dev_err(bcdev->dev, "usb_supplementary_temp_adc  get error, %ld\n", rc);
+				dev_err(bcdev->dev, "usb_supplementary_temp_adc  get error, %d\n", rc);
 				bcdev->iio.usbtemp_sup_v_chan = NULL;
 				return rc;
 		}
@@ -4515,7 +4503,7 @@ static int oplus_usbtemp_iio_init(struct oplus_chg_chip *chip)
 		if (IS_ERR(bcdev->iio.battcon_btb_chan)) {
 			rc = PTR_ERR(bcdev->iio.battcon_btb_chan);
 			if (rc != -EPROBE_DEFER)
-				dev_err(bcdev->dev, "battcon_btb_chan  get error, %ld\n", rc);
+				dev_err(bcdev->dev, "battcon_btb_chan  get error, %d\n", rc);
 				bcdev->iio.battcon_btb_chan = NULL;
 				return rc;
 		}
@@ -4528,7 +4516,7 @@ static int oplus_usbtemp_iio_init(struct oplus_chg_chip *chip)
 		if (IS_ERR(bcdev->iio.usbcon_btb_chan)) {
 			rc = PTR_ERR(bcdev->iio.usbcon_btb_chan);
 			if (rc != -EPROBE_DEFER)
-				dev_err(bcdev->dev, "usbcon_btb_chan  get error, %ld\n", rc);
+				dev_err(bcdev->dev, "usbcon_btb_chan  get error, %d\n", rc);
 				bcdev->iio.usbcon_btb_chan = NULL;
 				return rc;
 		}
@@ -4556,7 +4544,7 @@ static int oplus_subboard_temp_iio_init(struct oplus_chg_chip *chip)
 		if (IS_ERR(bcdev->iio.subboard_temp_v_chan)) {
 			rc = PTR_ERR(bcdev->iio.subboard_temp_v_chan);
 			if (rc != -EPROBE_DEFER)
-				chg_err("subboard_temp_v_chan  get  error, %ld\n",	rc);
+				chg_err("subboard_temp_v_chan  get  error, %d\n",	rc);
 				bcdev->iio.subboard_temp_v_chan = NULL;
 				return rc;
 		}
@@ -6240,7 +6228,7 @@ static int oplus_usbtemp_monitor_main_new_method(void *data)
 				curr_range_change = true;
 				curr_range_change_first_time = pre_hi_current_time;
 			}
-			chg_err("reconnected when hi_current, need keep %d seconds", now_time.tv_sec - pre_hi_current_time.tv_sec);
+			chg_err("reconnected when hi_current, need keep %ld seconds", now_time.tv_sec - pre_hi_current_time.tv_sec);
 		} else if (curr_range_change == true && chip->usbtemp_batt_current >= 5000
 				&& chip->usbtemp_pre_batt_current < 5000) {
 			curr_range_change = false;
@@ -6536,7 +6524,7 @@ static void smbchg_rerun_aicl(void)
 	if (rc < 0)
 		chg_err("rerun aicl fail, rc=%d\n", rc);
 	else
-		chg_err("rerun aicl success\n", rc);
+		chg_err("rerun aicl success, rc=%d\n", rc);
 
 	return;
 }
@@ -6744,7 +6732,7 @@ static void smbchg_wls_rerun_aicl(void)
 	if (rc < 0)
 		chg_err("can't rerun aicl, rc=%d\n", rc);
 	else
-		chg_err("rerun aicl\n", rc);
+		chg_err("rerun aicl, rc=%d\n", rc);
 
 	return;
 }
@@ -8724,7 +8712,7 @@ int oplus_chg_enable_qc_detect(void)
 
 	rc = write_property_id(bcdev, pst, BATT_SET_QC, 0);
 	bcdev->hvdcp_detect_time = cpu_clock(smp_processor_id()) / CPU_CLOCK_TIME_MS;
-	printk(KERN_ERR " HVDCP2 detect: %d, the detect time: %lu\n",
+	printk(KERN_ERR " HVDCP2 detect: %d, the detect time: %llu\n",
 		bcdev->hvdcp_detect_ok, bcdev->hvdcp_detect_time);
 
 	return rc;
@@ -10021,13 +10009,13 @@ error_default:
 	return rc;
 }
 
-static int battery_chg_remove(struct platform_device *pdev)
+static void battery_chg_remove(struct platform_device *pdev)
 {
 	struct battery_chg_dev *bcdev = platform_get_drvdata(pdev);
 	int rc;
 
 	if (!g_oplus_chip) {
-		return -ENOMEM;
+		return;
 	}
 	device_init_wakeup(bcdev->dev, false);
 #ifdef OPLUS_FEATURE_CHG_BASIC
@@ -10039,14 +10027,12 @@ static int battery_chg_remove(struct platform_device *pdev)
 	rc = pmic_glink_unregister_client(bcdev->client);
 	if (rc < 0) {
 		pr_err("Error unregistering from pmic_glink, rc=%d\n", rc);
-		return rc;
+		return;
 	}
 
 #if IS_ENABLED(CONFIG_OPLUS_CHG_TEST_KIT)
 	oplus_test_kit_unregister();
 #endif
-
-	return 0;
 }
 
 #ifdef OPLUS_FEATURE_CHG_BASIC

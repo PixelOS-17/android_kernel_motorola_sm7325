@@ -2096,7 +2096,7 @@ static const struct proc_ops proc_integrate_gauge_fcc_flag_ops = {
 #define RESERVE_SOC_BUF_LEN 4
 static ssize_t proc_reserve_soc_debug_write(struct file *file, const char __user *user_buf, size_t len, loff_t *data)
 {
-	struct oplus_chg_chip *chip = PDE_DATA(file_inode(file));
+	struct oplus_chg_chip *chip = pde_data(file_inode(file));
 
 	char buf[RESERVE_SOC_BUF_LEN] = { 0 };
 	int reserve_chg_soc, reserve_dis_soc;
@@ -2132,7 +2132,7 @@ static ssize_t proc_reserve_soc_debug_write(struct file *file, const char __user
 
 static ssize_t proc_reserve_soc_debug_read(struct file *file, char __user *user_buf, size_t count, loff_t *off)
 {
-	struct oplus_chg_chip *chip = PDE_DATA(file_inode(file));
+	struct oplus_chg_chip *chip = pde_data(file_inode(file));
 	char buf[256] = { 0 };
 	int len = 0;
 
@@ -2166,7 +2166,7 @@ static const struct proc_ops proc_reserve_soc_debug_ops = {
 #define FORCE_IBUS_BUF_LEN 5
 static ssize_t proc_force_current_limit_write(struct file *file, const char __user *user_buf, size_t len, loff_t *data)
 {
-	struct oplus_chg_chip *chip = PDE_DATA(file_inode(file));
+	struct oplus_chg_chip *chip = pde_data(file_inode(file));
 	char buf[FORCE_IBUS_BUF_LEN] = { 0 };
 	int val = 0;
 
@@ -2200,7 +2200,7 @@ static ssize_t proc_force_current_limit_write(struct file *file, const char __us
 
 static ssize_t proc_force_current_limit_read(struct file *file, char __user *user_buf, size_t count, loff_t *off)
 {
-	struct oplus_chg_chip *chip = PDE_DATA(file_inode(file));
+	struct oplus_chg_chip *chip = pde_data(file_inode(file));
 	char buf[FORCE_IBUS_BUF_LEN] = { 0 };
 	size_t len;
 	ssize_t rc;

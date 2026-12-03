@@ -1649,7 +1649,7 @@ int oplus_chg_olc_config_set(const char *buf)
 		return -1;
 
 	cfg_chip = &g_track_chip->track_cfg;
-	strlcpy(config_buf, buf, OLC_CONFIG_SIZE);
+	strscpy(config_buf, buf, OLC_CONFIG_SIZE);
 	tmpbuf = config_buf;
 
 	config = strsep(&tmpbuf, ",");
@@ -7764,7 +7764,7 @@ adsp_kfifo_err:
 	return rc;
 }
 
-static int oplus_chg_track_driver_remove(struct platform_device *pdev)
+static void oplus_chg_track_driver_remove(struct platform_device *pdev)
 {
 	struct oplus_chg_track *track_dev = platform_get_drvdata(pdev);
 
@@ -7779,7 +7779,6 @@ static int oplus_chg_track_driver_remove(struct platform_device *pdev)
 	kfree(track_dev->track_status.bcc_info);
 	kfifo_free(&(track_dev->adsp_fifo));
 	devm_kfree(&pdev->dev, track_dev);
-	return 0;
 }
 
 static const struct of_device_id oplus_chg_track_match[] = {

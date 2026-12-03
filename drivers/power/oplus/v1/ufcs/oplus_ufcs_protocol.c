@@ -3031,16 +3031,14 @@ chip_ufcs_err:
 	return rc;
 }
 
-static int oplus_ufcs_protocol_driver_remove(struct platform_device *pdev)
+static void oplus_ufcs_protocol_driver_remove(struct platform_device *pdev)
 {
 	struct oplus_ufcs_protocol *chip = platform_get_drvdata(pdev);
 
 	if (chip == NULL)
-		return -ENODEV;
+		return;
 
 	kthread_destroy_worker(chip->wq);
-
-	return 0;
 }
 
 static const struct of_device_id oplus_ufcs_protocol_match[] = {

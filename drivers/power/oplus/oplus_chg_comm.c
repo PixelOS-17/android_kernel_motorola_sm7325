@@ -2145,7 +2145,7 @@ parse_dt_err:
 	return rc;
 }
 
-static int oplus_chg_comm_driver_remove(struct platform_device *pdev)
+static void oplus_chg_comm_driver_remove(struct platform_device *pdev)
 {
 	struct oplus_chg_comm *comm_dev = platform_get_drvdata(pdev);
 
@@ -2159,7 +2159,6 @@ static int oplus_chg_comm_driver_remove(struct platform_device *pdev)
 	if (!IS_ERR_OR_NULL(comm_dev->skin_therm_chan))
 		iio_channel_release(comm_dev->skin_therm_chan);
 	devm_kfree(&pdev->dev, comm_dev);
-	return 0;
 }
 
 static const struct of_device_id oplus_chg_comm_match[] = {

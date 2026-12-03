@@ -6,7 +6,7 @@
 #define pr_fmt(fmt) "[sh366002] %s(%d): " fmt, __func__, __LINE__
 
 #include <linux/version.h>
-#include <asm/unaligned.h>
+#include <linux/unaligned.h>
 #include <linux/acpi.h>
 #include <linux/debugfs.h>
 #include <linux/delay.h>

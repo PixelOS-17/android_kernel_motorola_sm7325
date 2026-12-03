@@ -205,19 +205,17 @@ static int oplus_battery_log_probe(struct platform_device *pdev)
 	return 0;
 }
 
-static int oplus_battery_log_remove(struct platform_device *pdev)
+static void oplus_battery_log_remove(struct platform_device *pdev)
 {
 	struct battery_log_dev *l_dev = g_battery_log_dev;
 
 	if (!l_dev)
-		return -ENOMEM;
+		return;
 
 	mutex_destroy(&l_dev->log_lock);
 	mutex_destroy(&l_dev->devid_lock);
 	devm_kfree(&pdev->dev, l_dev);
 	g_battery_log_dev = NULL;
-
-	return 0;
 }
 
 static const struct of_device_id oplus_battery_log_match[] = {

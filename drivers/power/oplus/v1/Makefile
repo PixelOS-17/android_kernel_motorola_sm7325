@@ -11,6 +11,8 @@ subdir-ccflags-y += -I$(src)
 subdir-ccflags-y += -I$(src)/compat
 subdir-ccflags-y += -Werror=parentheses -Wframe-larger-than=3042
 subdir-ccflags-y += -DOPLUS_CHG_KO_BUILD
+# the oplus code shares functions between files through local extern declarations
+subdir-ccflags-y += -Wno-missing-prototypes -Wno-missing-declarations
 ccflags-$(CONFIG_OPLUS_DYNAMIC_CONFIG_CHARGER) += -I$(srctree)/drivers/power/oplus/config
 
 ifdef gki_support
