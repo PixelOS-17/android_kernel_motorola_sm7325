@@ -53,3 +53,8 @@ hci_uart-$(CONFIG_BT_HCIUART_AG6XX)	+= hci_ag6xx.o
 hci_uart-$(CONFIG_BT_HCIUART_MRVL)	+= hci_mrvl.o
 hci_uart-$(CONFIG_BT_HCIUART_AML)	+= hci_aml.o
 hci_uart-objs				:= $(hci_uart-y)
+
+# Downstream vendor drivers
+obj-$(CONFIG_MSM_BT_POWER)	+= btpower.o
+obj-$(CONFIG_BTFM_SLIM)		+= bt_fm_slim.o
+bt_fm_slim-objs			:= btfm_slim.o btfm_slim_codec.o btfm_slim_slave.o
