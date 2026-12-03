@@ -1,3 +1,6 @@
+# The 5.4 top-level Makefile defined this for the whole kernel
+subdir-ccflags-y += -DOPLUS_FEATURE_CHG_BASIC
+
 ifeq ($(CONFIG_OPLUS_CHG),n)
 
 ifeq ($(CONFIG_OPLUS_CHG_V2),n)

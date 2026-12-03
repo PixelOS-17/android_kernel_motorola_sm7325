@@ -4,3 +4,4 @@ obj-$(CONFIG_POWER_SEQUENCING)	+= sequencing/
 obj-$(CONFIG_POWER_SUPPLY)	+= supply/
 
 # Downstream vendor drivers
+obj-$(CONFIG_OPLUS_SM8350_CHARGER)	+= oplus/
