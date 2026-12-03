@@ -714,6 +714,12 @@ int dsi_display_cmd_transfer(struct drm_connector *connector,
 int dsi_display_cmd_receive(void *display, const char *cmd_buf,
 			    u32 cmd_buf_len, u8 *recv_buf, u32 recv_buf_len, ktime_t *ts);
 
+int dsi_display_read_panel_reg(struct dsi_display *display, u8 reg, u8 *buf,
+			       u32 len);
+
+/* oplus_display.c: /dev/oplus_display and /sys/kernel/oplus_display */
+void oplus_display_init(void);
+
 /**
  * dsi_display_soft_reset() - perform a soft reset on DSI controller
  * @display:         Handle to display

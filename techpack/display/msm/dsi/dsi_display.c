@@ -1316,7 +1316,19 @@ int dsi_display_cmd_receive(void *display, const char *cmd_buf,
 
 end:
 	mutex_unlock(&dsi_display->display_lock);
+	kfree(cmd.msg.tx_buf);
 	return rc;
+}
+
+/* oplus: DCS read of a panel register, for the panel serial number */
+int dsi_display_read_panel_reg(struct dsi_display *display, u8 reg, u8 *buf,
+			       u32 len)
+{
+	/* type, last, vc, ack, wait, len (2 bytes), payload: as in the DT */
+	const char cmd[] = { MIPI_DSI_DCS_READ, 1, 0, 1, 0, 0, 1, reg };
+
+	return dsi_display_cmd_receive(display, cmd, sizeof(cmd), buf, len,
+				       NULL);
 }
 
 int dsi_display_soft_reset(void *display)
@@ -9309,6 +9321,8 @@ void __init dsi_display_register(void)
 	dsi_display_parse_boot_display_selection();
 
 	platform_driver_register(&dsi_display_driver);
+
+	oplus_display_init();
 }
 
 void __exit dsi_display_unregister(void)
