@@ -197,3 +197,8 @@ obj-$(CONFIG_DPLL)		+= dpll/
 
 obj-$(CONFIG_DIBS)		+= dibs/
 obj-$(CONFIG_S390)		+= s390/
+
+# Downstream vendor drivers
+obj-$(CONFIG_DAX)		+= dax/
+obj-$(CONFIG_NEW_LEDS)		+= leds/
+obj-$(CONFIG_HID)		+= hid/
