@@ -16,6 +16,7 @@
 #include <linux/syscalls.h>
 #include <linux/unistd.h>
 #include <linux/version.h>
+#include "oplus_sensor_devinfo.h"
 
 extern struct proc_dir_entry *sensor_proc_dir;
 struct oplus_press_cali_data {

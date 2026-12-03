@@ -15,12 +15,6 @@
 
 #define ALS_DEFAULT_PROPERTY_VALUE 1000
 
-extern int oplus_press_cali_data_init(void);
-extern void oplus_press_cali_data_clean(void);
-
-extern int pad_als_data_init(void);
-extern void pad_als_data_clean(void);
-
 struct sensor_info * g_chip = NULL;
 struct sensor_info_old * g_chip_old = NULL;
 
@@ -39,6 +33,12 @@ __attribute__((weak)) unsigned int get_serialID(void)
 {
 	return 0;
 };
+
+/* no oplus_project on 6.18; same fallback as oplus_touchscreen_v2 */
+__attribute__((weak)) unsigned int get_project(void)
+{
+	return -1;
+}
 static void is_need_close_pd(struct sensor_hw* hw, struct device_node *ch_node)
 {
 	int rc = 0;
@@ -1504,17 +1504,6 @@ static int oplus_devinfo_probe(struct platform_device *pdev)
 
 	pr_info("%s call\n", __func__);
 
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0))
-		smem_size = ALIGN4(struct sensor_info);
-		rc = qcom_smem_alloc(QCOM_SMEM_HOST_ANY, SMEM_SENSOR, smem_size);
-		if (rc < 0 && rc != -EEXIST) {
-				pr_err("%s smem_alloc fail\n", __func__);
-				rc = -EFAULT;
-				return rc;
-		}
-
-		smem_size = 0;
-#endif
 	smem_addr = qcom_smem_get(QCOM_SMEM_HOST_ANY,
 			SMEM_SENSOR,
 			&smem_size);
@@ -1531,7 +1520,7 @@ static int oplus_devinfo_probe(struct platform_device *pdev)
 		chip_old = (struct sensor_info_old *)(smem_addr);
 		memset(chip_old, 0, sizeof(struct sensor_info_old));
 	} else {
-		pr_err("unsupported SMEM_SENSOR size: %d\n", smem_size);
+		pr_err("unsupported SMEM_SENSOR size: %zu\n", smem_size);
 		return -EFAULT;
 	}
 
@@ -1576,7 +1565,7 @@ static int oplus_devinfo_probe(struct platform_device *pdev)
 	return 0;
 }
 
-static int oplus_devinfo_remove(struct platform_device *pdev)
+static void oplus_devinfo_remove(struct platform_device *pdev)
 {
 	if (gdata) {
 		kfree(gdata);
@@ -1584,8 +1573,6 @@ static int oplus_devinfo_remove(struct platform_device *pdev)
 	}
 
 	oplus_press_cali_data_clean();
-
-	return 0;
 }
 
 static const struct of_device_id of_drv_match[] = {

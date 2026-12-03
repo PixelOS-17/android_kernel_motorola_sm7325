@@ -223,14 +223,14 @@ static int find_event_id(int16_t event_id)
 	return ret;
 }
 
-static struct timespec oplus_current_kernel_time(void) {
+static struct timespec64 oplus_current_kernel_time(void) {
 	struct timespec64 ts64;
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(4, 19, 0))
         ts64 = current_kernel_time64();
 #else
 	ktime_get_coarse_real_ts64(&ts64);
 #endif
-	return timespec64_to_timespec(ts64);
+	return ts64;
 }
 
 #define MSM_ARCH_TIMER_FREQ 19200000
@@ -301,7 +301,7 @@ static void subsystem_desc_init(struct subsystem_desc *subsystem_desc) {
 static void read_subsystem_sleep_time(struct subsystem_desc *subsystem_desc, int status) {
 	int index = 0;
 	int ret = 0;
-	struct timespec now_time;
+	struct timespec64 now_time;
 	if (status == 1) {
 		for (index = 0; index < SUBSYS_COUNTS; index++) {
 			ret = oplus_subsystem_sleeptime(subsystem_desc[index].subsys_name,
@@ -337,9 +337,9 @@ static void cal_subsystem_sleep_ratio(struct subsystem_desc *subsystem_desc) {
 			ap_sleep = subsystem_desc[index].ap_sleep_time_p - subsystem_desc[index].ap_sleep_time_s;
 			subsys_sleep_ratio = subsys_sleep * 100 / ap_sleep;
 			subsystem_desc[index].subsys_sleep_ratio = subsys_sleep_ratio;
-			pr_info("subsys_sleep =%d, ap_sleep=%d\n", subsys_sleep, ap_sleep);
+			pr_info("subsys_sleep =%llu, ap_sleep=%llu\n", subsys_sleep, ap_sleep);
 
-			pr_info("subsys_sleep_ratio =%d, subsys_name=%s\n",
+			pr_info("subsys_sleep_ratio =%llu, subsys_name=%s\n",
 				subsys_sleep_ratio, subsystem_desc[index].subsys_name);
 			if ((ap_sleep > (2 * 3600 * 1000)) && (subsys_sleep_ratio < 10)) {
 					flag = 1;
@@ -422,7 +422,7 @@ static ssize_t hal_info_store(struct device *dev,
 
 	pr_info("hal_info_store\n");
 
-	err = sscanf(buf, "%u %u %31s", &event_id, &event_ct, strbuf);
+	err = sscanf(buf, "%hu %hu %31s", &event_id, &event_ct, strbuf);
 	if (err < 0) {
 		pr_err("hal_info_store error: err = %d\n", err);
 		return count;
@@ -562,26 +562,10 @@ static int read_data_from_share_mem(struct sensor_fb_cxt *sensor_fb_cxt)
 		return -2;
 	}
 
-	memcpy((void *)&sensor_fb_cxt->fb_smem, (void *)fb_event, smem_size);
+	memcpy((void *)&sensor_fb_cxt->fb_smem, (void *)fb_event,
+		min(smem_size, sizeof(sensor_fb_cxt->fb_smem)));
 	return 0;
 }
-
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0))
-static int reserve_fb_share_mem()
-{
-	int rc = 0;
-	size_t smem_size = 0;
-
-	smem_size = ALIGN4(struct fb_event_smem);
-	rc = qcom_smem_alloc(QCOM_SMEM_HOST_ANY, SMEM_SENSOR_FEEDBACK, smem_size);
-	if (rc < 0 && rc != -EEXIST) {
-		pr_err("%s smem_alloc fail\n", __func__);
-		rc = -EFAULT;
-		 return rc;
-	}
-	return 0;
-}
-#endif
 
 static struct delivery_type delivery_t[2] = {
 	{
@@ -617,7 +601,7 @@ static struct proc_type proc_t[5] = {
 	},
 };
 
-int procce_special_event_id(unsigned short event_id, int count,
+static int procce_special_event_id(unsigned short event_id, int count,
 	struct sensor_fb_cxt *sensor_fb_cxt)
 {
 	int ret = 0;
@@ -764,7 +748,7 @@ static int sensor_report_thread(void *arg)
 		spin_unlock(&sensor_fb_cxt->rw_lock);
 	}
 
-	pr_info("sensor_feedback ret =%s\n", ret);
+	pr_info("sensor_feedback ret =%d\n", ret);
 	return ret;
 }
 
@@ -773,7 +757,7 @@ static ssize_t sensor_list_read_proc(struct file *file, char __user *buf,
 {
 	char page[128] = {0};
 	int len = 0;
-	struct sensor_fb_cxt *sensor_fb_cxt = (struct sensor_fb_cxt *)PDE_DATA(
+	struct sensor_fb_cxt *sensor_fb_cxt = (struct sensor_fb_cxt *)pde_data(
 			file_inode(file));
 
 	len = snprintf(page, sizeof(page), "phy = 0x%x, virt = 0x%x\n",
@@ -955,14 +939,6 @@ static int sensor_feedback_probe(struct platform_device *pdev)
 		goto sleep_ratio_init_failed;
 	}
 
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0))
-	err = reserve_fb_share_mem();
-	if(err) {
-		pr_info("reserve_fb_share_mem failed\n");
-		goto reserve_fb_share_mem_failed;
-	}
-#endif
-
 	/*create sensor_feedback_task thread*/
 	sensor_fb_cxt->report_task = kthread_create(sensor_report_thread,
 			(void *)sensor_fb_cxt,
@@ -980,9 +956,6 @@ static int sensor_feedback_probe(struct platform_device *pdev)
 	return 0;
 create_task_failed:
 sleep_ratio_init_failed:
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0))
-reserve_fb_share_mem_failed:
-#endif
 create_sensor_node_failed:
 	kfree(sensor_fb_cxt);
 	g_sensor_fb_cxt = NULL;
@@ -991,14 +964,13 @@ alloc_sensor_fb_failed:
 }
 
 
-static int sensor_feedback_remove(struct platform_device *pdev)
+static void sensor_feedback_remove(struct platform_device *pdev)
 {
 	struct sensor_fb_cxt *sensor_fb_cxt = g_sensor_fb_cxt;
 	sysfs_remove_group(&sensor_fb_cxt->sensor_fb_dev->dev.kobj,
 		&sensor_feedback_attribute_group);
 	kfree(sensor_fb_cxt);
 	g_sensor_fb_cxt = NULL;
-	return 0;
 }
 
 static const struct of_device_id of_drv_match[] = {

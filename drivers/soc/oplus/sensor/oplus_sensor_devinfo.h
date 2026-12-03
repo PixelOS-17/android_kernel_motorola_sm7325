@@ -17,7 +17,6 @@
 
 #include <linux/delay.h>
 #include <linux/slab.h>
-#include <soc/oplus/system/oplus_project.h>
 #define SENSOR_DEVINFO_SYNC_TIME  10000 //10s
 
 //SMEM_SENSOR = SMEM_VERSION_FIRST + 23,
@@ -180,3 +179,10 @@ typedef enum {
     SOFTWARE_CAIL = 0x01,
     HARDWARE_CAIL = 0x02,
 } ps_calibration_type;
+
+unsigned int get_serialID(void);
+unsigned int get_project(void);
+int oplus_press_cali_data_init(void);
+void oplus_press_cali_data_clean(void);
+int pad_als_data_init(void);
+void pad_als_data_clean(void);
