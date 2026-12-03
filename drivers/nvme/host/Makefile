@@ -30,3 +30,6 @@ nvme-fc-y				+= fc.o
 nvme-tcp-y				+= tcp.o
 
 nvme-apple-y				+= apple.o
+
+# Downstream vendor drivers
+sdexpress-y				+= msm_sdexpress.o
