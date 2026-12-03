@@ -7,6 +7,8 @@ gki_support = yes
 endif
 
 subdir-ccflags-y += -I$(src)
+# stand-ins for the oplus 5.4 soc/oplus system headers
+subdir-ccflags-y += -I$(src)/compat
 subdir-ccflags-y += -Werror=parentheses -Wframe-larger-than=3042
 subdir-ccflags-y += -DOPLUS_CHG_KO_BUILD
 ccflags-$(CONFIG_OPLUS_DYNAMIC_CONFIG_CHARGER) += -I$(srctree)/drivers/power/oplus/config
@@ -93,6 +95,7 @@ endif
 oplus_chg-y += oplus_chg_audio_switch.o
 endif
 
+oplus_chg-y += compat/oplus_chg_compat.o
 oplus_chg-y += oplus_debug_info.o
 oplus_chg-y += oplus_charger.o
 oplus_chg-y += oplus_battery_log.o
