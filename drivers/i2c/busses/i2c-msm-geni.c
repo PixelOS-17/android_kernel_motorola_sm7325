@@ -3307,6 +3307,14 @@ static int geni_i2c_gpi_pause_resume(struct geni_i2c_dev *gi2c, bool is_suspend)
 {
 	int tx_ret = 0;
 
+	/*
+	 * Lahaina GSI keeps the channel context across SE runtime PM and
+	 * suspend (msm-5.4 never paused it). Stopping the channel here can
+	 * time out (-ECONNRESET), leaving the adapter in runtime PM error.
+	 */
+	if (!gi2c->is_le_vm)
+		return 0;
+
 	/* Do dma operations only for tx channel here, as it takes care of rx channel
 	 * also internally from the GPI driver functions. if we call for both channels,
 	 * will see channels in wrong state due to double operations.

@@ -3606,6 +3606,10 @@ static int spi_geni_gpi_pause_resume(struct spi_geni_master *geni_mas, bool is_s
 {
 	int tx_ret = 0;
 
+	/* See geni_i2c_gpi_pause_resume(): lahaina keeps GSI channels running */
+	if (!geni_mas->is_le_vm)
+		return 0;
+
 	/* Do dma operations only for tx channel here, as it takes care of rx channel
 	 * also internally from the GPI driver functions. if we call for both channels,
 	 * will see channels in wrong state due to double operations.
