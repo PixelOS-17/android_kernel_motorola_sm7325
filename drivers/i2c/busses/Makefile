@@ -163,3 +163,10 @@ obj-$(CONFIG_I2C_FSI)		+= i2c-fsi.o
 obj-$(CONFIG_I2C_VIRTIO)	+= i2c-virtio.o
 
 ccflags-$(CONFIG_I2C_DEBUG_BUS) := -DDEBUG
+
+# Downstream vendor drivers
+i2c-at91-objs			:= i2c-at91-core.o i2c-at91-master.o
+obj-$(CONFIG_I2C_MSM_GENI)	+= i2c-msm-geni.o
+i2c-stm32f7-drv-objs := i2c-stm32f7.o i2c-stm32.o
+i2c-octeon-objs := i2c-octeon-core.o i2c-octeon-platdrv.o
+i2c-thunderx-objs := i2c-octeon-core.o i2c-thunderx-pcidrv.o
