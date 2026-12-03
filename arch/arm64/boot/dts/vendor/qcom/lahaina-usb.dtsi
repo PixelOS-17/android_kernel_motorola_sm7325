@@ -77,6 +77,8 @@
 			maximum-speed = "super-speed-plus";
 			dr_mode = "otg";
 			usb-role-switch;
+			/* interrupter 2 belongs to the ADSP for USB audio offload */
+			num-hc-interrupters = /bits/ 16 <3>;
 		};
 
 		qcom,usbbam@a704000 {
