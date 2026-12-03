@@ -175,3 +175,9 @@ obj-$(CONFIG_SPI_SLAVE_SYSTEM_CONTROL)	+= spi-slave-system-control.o
 # SPI offload triggers
 obj-$(CONFIG_SPI_OFFLOAD_TRIGGER_PWM)	+= spi-offload-trigger-pwm.o
 obj-$(CONFIG_SPI_OFFLOAD_TRIGGER_ADI_UTIL_SD) += spi-offload-trigger-adi-util-sigma-delta.o
+
+# Downstream vendor drivers
+spi-pxa2xx-platform-objs		:= spi-pxa2xx.o spi-pxa2xx-dma.o
+q2spi-geni-y				:= q2spi-msm-geni.o q2spi-gsi.o
+obj-$(CONFIG_SPI_MSM_GENI)		+= spi-msm-geni.o
+spi-s3c24xx-hw-y			:= spi-s3c24xx.o
