@@ -3840,6 +3840,15 @@ int aw8622x_vibrator_init(struct aw8622x *aw8622x)
 	aw_dev_info("%s Custom Driver version %s\n", __func__, AW8622X_Driver);
 #ifdef TIMED_OUTPUT
 	aw_dev_info("%s: TIMED_OUT FRAMEWORK!\n", __func__);
+	hrtimer_setup(&aw8622x->timer, aw8622x_vibrator_timer_func,
+		      CLOCK_MONOTONIC, HRTIMER_MODE_REL);
+	INIT_WORK(&aw8622x->vibrator_work,
+		  aw8622x_vibrator_work_routine);
+	INIT_WORK(&aw8622x->rtp_work, aw8622x_rtp_work_routine);
+	mutex_init(&aw8622x->lock);
+	mutex_init(&aw8622x->rtp_lock);
+	mutex_init(&aw8622x->ram_lock);
+
 	aw8622x->vib_dev.name = "awinic_vibrator";
 	aw8622x->vib_dev.get_time = aw8622x_vibrator_get_time;
 	aw8622x->vib_dev.enable = aw8622x_vibrator_enable;
@@ -3853,9 +3862,19 @@ int aw8622x_vibrator_init(struct aw8622x *aw8622x)
 				 &aw8622x_vibrator_attribute_group);
 	if (ret < 0) {
 		aw_dev_err("%s error creating sysfs attr files\n", __func__);
+		timed_output_dev_unregister(&(aw8622x->vib_dev));
 		return ret;
 	}
 #else
+	hrtimer_setup(&aw8622x->timer, aw8622x_vibrator_timer_func,
+		      CLOCK_MONOTONIC, HRTIMER_MODE_REL);
+	INIT_WORK(&aw8622x->vibrator_work,
+		  aw8622x_vibrator_work_routine);
+	INIT_WORK(&aw8622x->rtp_work, aw8622x_rtp_work_routine);
+	mutex_init(&aw8622x->lock);
+	mutex_init(&aw8622x->rtp_lock);
+	mutex_init(&aw8622x->ram_lock);
+
 	aw_dev_info("%s: loaded in leds_cdev framework!\n",
 		    __func__);
 	aw8622x->vib_dev.name = "vibrator";
@@ -3872,17 +3891,11 @@ int aw8622x_vibrator_init(struct aw8622x *aw8622x)
 	if (ret < 0) {
 		aw_dev_err("%s error creating sysfs attr files\n",
 			   __func__);
+		devm_led_classdev_unregister(&aw8622x->i2c->dev,
+					     &aw8622x->vib_dev);
 		return ret;
 	}
 #endif
-	hrtimer_setup(&aw8622x->timer, aw8622x_vibrator_timer_func,
-		      CLOCK_MONOTONIC, HRTIMER_MODE_REL);
-	INIT_WORK(&aw8622x->vibrator_work,
-		  aw8622x_vibrator_work_routine);
-	INIT_WORK(&aw8622x->rtp_work, aw8622x_rtp_work_routine);
-	mutex_init(&aw8622x->lock);
-	mutex_init(&aw8622x->rtp_lock);
-	mutex_init(&aw8622x->ram_lock);
 
 	return 0;
 }
