@@ -4518,7 +4518,7 @@ int icnss_smmu_map(struct device *dev,
 	iova = roundup(priv->smmu_iova_ipa_current, PAGE_SIZE);
 
 	if (of_get_property(dev->of_node, "qcom,iommu-geometry", &prop_len) &&
-	    iova >= priv->smmu_iova_ipa_start + priv->smmu_iova_ipa_len) {
+	    iova + len > priv->smmu_iova_ipa_start + priv->smmu_iova_ipa_len) {
 		icnss_pr_err("No IOVA space to map, iova %lx, smmu_iova_ipa_start %pad, smmu_iova_ipa_len %zu\n",
 			     iova,
 			     &priv->smmu_iova_ipa_start,
@@ -4573,7 +4573,7 @@ int icnss_smmu_unmap(struct device *dev,
 		      PAGE_SIZE);
 	iova = rounddown(iova_addr, PAGE_SIZE);
 
-	if (iova >= priv->smmu_iova_ipa_start + priv->smmu_iova_ipa_len) {
+	if (iova + len > priv->smmu_iova_ipa_start + priv->smmu_iova_ipa_len) {
 		icnss_pr_err("Out of IOVA space during unmap, iova %lx, smmu_iova_ipa_start %pad, smmu_iova_ipa_len %zu\n",
 			     iova,
 			     &priv->smmu_iova_ipa_start,
