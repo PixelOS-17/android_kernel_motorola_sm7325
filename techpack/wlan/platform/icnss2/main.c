@@ -5718,9 +5718,9 @@ static void icnss_unregister_power_supply_notifier(struct icnss_priv *priv)
 		power_supply_put(penv->batt_psy);
 
 	if (priv->psf_supported) {
+		power_supply_unreg_notifier(&priv->psf_nb);
 		flush_workqueue(priv->soc_update_wq);
 		destroy_workqueue(priv->soc_update_wq);
-		power_supply_unreg_notifier(&priv->psf_nb);
 	}
 }
 
@@ -5737,10 +5737,10 @@ static void icnss_remove(struct platform_device *pdev)
 	if (priv->wpss_supported || priv->rproc_fw_download)
 		cancel_work_sync(&wpss_loader);
 
-	timer_delete(&priv->recovery_timer);
+	timer_delete_sync(&priv->recovery_timer);
 
 	if (priv->wpss_self_recovery_enabled)
-		timer_delete(&priv->wpss_ssr_timer);
+		timer_delete_sync(&priv->wpss_ssr_timer);
 
 	device_init_wakeup(&priv->pdev->dev, false);
 
