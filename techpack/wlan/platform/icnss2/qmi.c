@@ -1165,8 +1165,11 @@ static int get_moto_radio(void)
 static int selectFileNameByProduct(char *filename, u32 filename_len)
 {
 	int i, num, ret = 0;
+	int radio_rc, device_rc;
 
-	if (get_moto_radio() != 0 || get_moto_device() != 0)
+	radio_rc = get_moto_radio();
+	device_rc = get_moto_device();
+	if (radio_rc != 0 || device_rc != 0)
 		icnss_pr_dbg("device or radio not present\n");
 
 	icnss_pr_dbg("device:%s, radio:%s\n", device_ptr, radio_ptr);
@@ -1186,6 +1189,9 @@ static int selectFileNameByProduct(char *filename, u32 filename_len)
 		ret = 1;
 		break;
 	}
+
+	kfree(bootargs_str);
+	bootargs_str = NULL;
 
 	return ret;
 }
