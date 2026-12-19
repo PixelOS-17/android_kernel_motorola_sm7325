@@ -479,6 +479,7 @@ struct icnss_priv {
 	struct list_head soc_wake_msg_list;
 	spinlock_t event_lock;
 	spinlock_t soc_wake_msg_lock;
+	spinlock_t smp2p_lock;
 	#if IS_ENABLED(CONFIG_INTERCONNECT)
 	struct icnss_interconnect_cfg icc;
 	#endif

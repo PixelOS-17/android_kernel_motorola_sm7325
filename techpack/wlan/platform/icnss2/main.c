@@ -737,6 +737,7 @@ static int icnss_send_smp2p(struct icnss_priv *priv,
 			    enum smp2p_out_entry smp2p_entry)
 {
 	unsigned int value = 0;
+	unsigned long flags;
 	int ret;
 
 	if (!priv || icnss_is_smp2p_valid(priv, smp2p_entry))
@@ -744,7 +745,9 @@ static int icnss_send_smp2p(struct icnss_priv *priv,
 
 	/* No Need to check FW_DOWN for ICNSS_RESET_MSG */
 	if (msg_id == ICNSS_RESET_MSG) {
+		spin_lock_irqsave(&priv->smp2p_lock, flags);
 		priv->smp2p_info[smp2p_entry].seq = 0;
+		spin_unlock_irqrestore(&priv->smp2p_lock, flags);
 		ret = qcom_smem_state_update_bits(
 				priv->smp2p_info[smp2p_entry].smem_state,
 				ICNSS_SMEM_VALUE_MASK,
@@ -763,7 +766,9 @@ static int icnss_send_smp2p(struct icnss_priv *priv,
 		return -EINVAL;
 	}
 
+	spin_lock_irqsave(&priv->smp2p_lock, flags);
 	value |= priv->smp2p_info[smp2p_entry].seq++;
+	spin_unlock_irqrestore(&priv->smp2p_lock, flags);
 	value <<= ICNSS_SMEM_SEQ_NO_POS;
 	value |= msg_id;
 
@@ -1063,7 +1068,7 @@ static void icnss_get_smp2p_info(struct icnss_priv *priv,
 	int retry = 0;
 	int error;
 
-	if (priv->smp2p_info[smp2p_entry].smem_state)
+	if (!IS_ERR_OR_NULL(priv->smp2p_info[smp2p_entry].smem_state))
 		return;
 retry:
 	priv->smp2p_info[smp2p_entry].smem_state =
@@ -4514,7 +4519,7 @@ int icnss_smmu_map(struct device *dev,
 	iova = roundup(priv->smmu_iova_ipa_current, PAGE_SIZE);
 
 	if (of_get_property(dev->of_node, "qcom,iommu-geometry", &prop_len) &&
-	    iova >= priv->smmu_iova_ipa_start + priv->smmu_iova_ipa_len) {
+	    iova + len > priv->smmu_iova_ipa_start + priv->smmu_iova_ipa_len) {
 		icnss_pr_err("No IOVA space to map, iova %lx, smmu_iova_ipa_start %pad, smmu_iova_ipa_len %zu\n",
 			     iova,
 			     &priv->smmu_iova_ipa_start,
@@ -4569,7 +4574,7 @@ int icnss_smmu_unmap(struct device *dev,
 		      PAGE_SIZE);
 	iova = rounddown(iova_addr, PAGE_SIZE);
 
-	if (iova >= priv->smmu_iova_ipa_start + priv->smmu_iova_ipa_len) {
+	if (iova + len > priv->smmu_iova_ipa_start + priv->smmu_iova_ipa_len) {
 		icnss_pr_err("Out of IOVA space during unmap, iova %lx, smmu_iova_ipa_start %pad, smmu_iova_ipa_len %zu\n",
 			     iova,
 			     &priv->smmu_iova_ipa_start,
@@ -4860,6 +4865,7 @@ static void icnss_wpss_load(struct work_struct *wpss_load_work)
 	priv->rproc = rproc_get_by_phandle(rproc_phandle);
 	if (IS_ERR_OR_NULL(priv->rproc)) {
 		icnss_pr_err("rproc not found");
+		priv->rproc = NULL;
 		return;
 	}
 
@@ -4867,6 +4873,7 @@ static void icnss_wpss_load(struct work_struct *wpss_load_work)
 	if (ret) {
 		icnss_pr_err("Failed to boot wpss rproc, ret: %d", ret);
 		rproc_put(priv->rproc);
+		priv->rproc = NULL;
 	}
 }
 
@@ -4887,10 +4894,12 @@ static ssize_t wpss_boot_store(struct device *dev,
 
 	icnss_pr_dbg("WPSS Remote Processor: %s", wpss_rproc ? "GET" : "PUT");
 
-	if (wpss_rproc == 1)
+	if (wpss_rproc == 1) {
 		schedule_work(&wpss_loader);
-	else if (wpss_rproc == 0)
+	} else if (wpss_rproc == 0) {
+		cancel_work_sync(&wpss_loader);
 		icnss_wpss_unload(priv);
+	}
 
 	return count;
 }
@@ -5578,6 +5587,7 @@ static int icnss_probe(struct platform_device *pdev)
 	spin_lock_init(&priv->event_lock);
 	spin_lock_init(&priv->on_off_lock);
 	spin_lock_init(&priv->soc_wake_msg_lock);
+	spin_lock_init(&priv->smp2p_lock);
 	mutex_init(&priv->dev_lock);
 	mutex_init(&priv->tcdev_lock);
 
@@ -5704,9 +5714,9 @@ static void icnss_unregister_power_supply_notifier(struct icnss_priv *priv)
 		power_supply_put(penv->batt_psy);
 
 	if (priv->psf_supported) {
+		power_supply_unreg_notifier(&priv->psf_nb);
 		flush_workqueue(priv->soc_update_wq);
 		destroy_workqueue(priv->soc_update_wq);
-		power_supply_unreg_notifier(&priv->psf_nb);
 	}
 }
 
@@ -5720,10 +5730,13 @@ static void icnss_remove(struct platform_device *pdev)
 
 	icnss_pr_info("Removing driver: state: 0x%lx\n", priv->state);
 
-	timer_delete(&priv->recovery_timer);
+	if (priv->wpss_supported || priv->rproc_fw_download)
+		cancel_work_sync(&wpss_loader);
+
+	timer_delete_sync(&priv->recovery_timer);
 
 	if (priv->wpss_self_recovery_enabled)
-		timer_delete(&priv->wpss_ssr_timer);
+		timer_delete_sync(&priv->wpss_ssr_timer);
 
 	device_init_wakeup(&priv->pdev->dev, false);
 
