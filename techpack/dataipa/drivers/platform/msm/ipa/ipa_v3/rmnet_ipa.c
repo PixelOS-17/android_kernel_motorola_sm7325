@@ -4458,7 +4458,8 @@ static int rmnet_ipa3_set_data_quota_wifi(struct wan_ioctl_set_data_quota *data)
 		ipa3_ctx_get_type(IPA_HW_TYPE) != IPA_HW_v5_2) ||
 		ipa3_ctx->is_bw_monitor_supported) {
 		IPADBG("use ipa-uc for quota\n");
-		rc = ipa3_uc_quota_monitor(data->set_quota);
+		rc = ipa3_uc_quota_monitor(data->set_quota ?
+					   data->quota_mbytes : 0);
 	} else {
 		rc = ipa3_set_wlan_quota(&wifi_quota);
 		/* check if wlan-fw takes this quota-set */
