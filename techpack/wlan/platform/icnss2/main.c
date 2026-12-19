@@ -737,6 +737,7 @@ static int icnss_send_smp2p(struct icnss_priv *priv,
 			    enum smp2p_out_entry smp2p_entry)
 {
 	unsigned int value = 0;
+	unsigned long flags;
 	int ret;
 
 	if (!priv || icnss_is_smp2p_valid(priv, smp2p_entry))
@@ -744,7 +745,9 @@ static int icnss_send_smp2p(struct icnss_priv *priv,
 
 	/* No Need to check FW_DOWN for ICNSS_RESET_MSG */
 	if (msg_id == ICNSS_RESET_MSG) {
+		spin_lock_irqsave(&priv->smp2p_lock, flags);
 		priv->smp2p_info[smp2p_entry].seq = 0;
+		spin_unlock_irqrestore(&priv->smp2p_lock, flags);
 		ret = qcom_smem_state_update_bits(
 				priv->smp2p_info[smp2p_entry].smem_state,
 				ICNSS_SMEM_VALUE_MASK,
@@ -763,7 +766,9 @@ static int icnss_send_smp2p(struct icnss_priv *priv,
 		return -EINVAL;
 	}
 
+	spin_lock_irqsave(&priv->smp2p_lock, flags);
 	value |= priv->smp2p_info[smp2p_entry].seq++;
+	spin_unlock_irqrestore(&priv->smp2p_lock, flags);
 	value <<= ICNSS_SMEM_SEQ_NO_POS;
 	value |= msg_id;
 
@@ -1063,7 +1068,7 @@ static void icnss_get_smp2p_info(struct icnss_priv *priv,
 	int retry = 0;
 	int error;
 
-	if (priv->smp2p_info[smp2p_entry].smem_state)
+	if (!IS_ERR_OR_NULL(priv->smp2p_info[smp2p_entry].smem_state))
 		return;
 retry:
 	priv->smp2p_info[smp2p_entry].smem_state =
@@ -5586,6 +5591,7 @@ static int icnss_probe(struct platform_device *pdev)
 	spin_lock_init(&priv->event_lock);
 	spin_lock_init(&priv->on_off_lock);
 	spin_lock_init(&priv->soc_wake_msg_lock);
+	spin_lock_init(&priv->smp2p_lock);
 	mutex_init(&priv->dev_lock);
 	mutex_init(&priv->tcdev_lock);
 
