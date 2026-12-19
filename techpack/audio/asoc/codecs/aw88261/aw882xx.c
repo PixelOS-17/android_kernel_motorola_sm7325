@@ -843,9 +843,11 @@ static int aw882xx_dev_gain_ctl_set(struct snd_kcontrol *kcontrol,
 	aw_dev_info(aw882xx->dev, "desc->init_volume = %d mute_volume = %d",
 								desc->init_volume, desc->mute_volume );
 
-	if (ucontrol->value.integer.value[0] > AW882XX_MOTO_MAX_GAIN) {
+	if (ucontrol->value.integer.value[0] < 0 ||
+	    ucontrol->value.integer.value[0] > AW882XX_MOTO_MAX_GAIN) {
 		aw_dev_err(aw882xx->dev, "set val %ld overflow %d",
 			ucontrol->value.integer.value[0], AW882XX_MOTO_MAX_GAIN);
+		mutex_unlock(&aw882xx->lock);
 		return 0;
 	}
 
@@ -858,14 +860,15 @@ static int aw882xx_dev_gain_ctl_set(struct snd_kcontrol *kcontrol,
 	 * cleared by aw882xx_gain_ramp_end_work() once writes stop, whatever
 	 * value they stopped at -- not only when they reach mute.
 	 */
-	if (aw882xx->gain_ramp_jiffies &&
-	    time_before(jiffies, aw882xx->gain_ramp_jiffies + debounce)) {
-		aw_dev->ramp_in_process = 1;
-		aw_dev_dbg(aw882xx->dev, "ramp continues (gain=%d)", aw_dev->cur_gain);
-	}
-	aw882xx->gain_ramp_jiffies = jiffies;
-	if (aw882xx->gain_ramp_wq)
+	if (aw882xx->gain_ramp_wq) {
+		if (aw882xx->gain_ramp_jiffies &&
+		    time_before(jiffies, aw882xx->gain_ramp_jiffies + debounce)) {
+			aw_dev->ramp_in_process = 1;
+			aw_dev_dbg(aw882xx->dev, "ramp continues (gain=%d)", aw_dev->cur_gain);
+		}
+		aw882xx->gain_ramp_jiffies = jiffies;
 		mod_delayed_work(aw882xx->gain_ramp_wq, &aw882xx->gain_ramp_end_work, debounce);
+	}
 
 	/* hal gain map to aw882xx valume value */
 	value = ucontrol->value.integer.value[0];
