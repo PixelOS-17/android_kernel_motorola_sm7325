@@ -1629,6 +1629,12 @@ static void aw8622x_ram_check(const struct firmware *cont, void *context)
 *			__func__, i, *(cont->data+i));
 *	}
 */
+	if (cont->size < 2) {
+		aw_dev_err("%s: firmware too small: %zu bytes\n", __func__,
+			   cont->size);
+		release_firmware(cont);
+		return;
+	}
 	/* check sum */
 	for (i = 2; i < cont->size; i++)
 		check_sum += cont->data[i];
@@ -1640,6 +1646,7 @@ static void aw8622x_ram_check(const struct firmware *cont, void *context)
 	} else {
 		aw_dev_err("%s: check sum err: check_sum=0x%04x\n", __func__,
 			   check_sum);
+		release_firmware(cont);
 		return;
 	}
 
