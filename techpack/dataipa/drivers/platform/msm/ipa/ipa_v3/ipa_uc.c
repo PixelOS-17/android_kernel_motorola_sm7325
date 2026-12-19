@@ -1757,6 +1757,11 @@ int ipa3_uc_quota_monitor(uint64_t quota)
 		return -EINVAL;
 	}
 
+	if (!ipa3_ctx->uc_ctx.uc_event_ring_valid) {
+		IPADBG("uC event ring not initialized\n");
+		return res;
+	}
+
 	cmd.size = sizeof(*quota_info);
 	cmd.base = dma_alloc_coherent(ipa3_ctx->uc_pdev, cmd.size,
 		&cmd.phys_base, GFP_KERNEL);
@@ -1834,6 +1839,11 @@ int ipa_uc_bw_monitor(struct ipa_wdi_bw_info *info)
 	if (!ipa3_ctx->fnr_info.valid) {
 		IPAERR("fnr_info not valid!\n");
 		return -EINVAL;
+	}
+
+	if (!ipa3_ctx->uc_ctx.uc_event_ring_valid) {
+		IPADBG("uC event ring not initialized\n");
+		return res;
 	}
 
 	/* check max entry */
