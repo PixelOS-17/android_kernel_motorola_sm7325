@@ -2589,11 +2589,15 @@ static void icnss_wpss_self_recovery(struct work_struct *wpss_load_work)
 	int ret;
 	struct icnss_priv *priv = icnss_get_plat_priv();
 
+	if (!priv->rproc)
+		return;
+
 	rproc_shutdown(priv->rproc);
 	ret = rproc_boot(priv->rproc);
 	if (ret) {
 		icnss_pr_err("Failed to self recover wpss rproc, ret: %d", ret);
 		rproc_put(priv->rproc);
+		priv->rproc = NULL;
 	}
 }
 
@@ -4860,6 +4864,7 @@ static void icnss_wpss_load(struct work_struct *wpss_load_work)
 	priv->rproc = rproc_get_by_phandle(rproc_phandle);
 	if (IS_ERR_OR_NULL(priv->rproc)) {
 		icnss_pr_err("rproc not found");
+		priv->rproc = NULL;
 		return;
 	}
 
@@ -4867,6 +4872,7 @@ static void icnss_wpss_load(struct work_struct *wpss_load_work)
 	if (ret) {
 		icnss_pr_err("Failed to boot wpss rproc, ret: %d", ret);
 		rproc_put(priv->rproc);
+		priv->rproc = NULL;
 	}
 }
 
@@ -4887,10 +4893,12 @@ static ssize_t wpss_boot_store(struct device *dev,
 
 	icnss_pr_dbg("WPSS Remote Processor: %s", wpss_rproc ? "GET" : "PUT");
 
-	if (wpss_rproc == 1)
+	if (wpss_rproc == 1) {
 		schedule_work(&wpss_loader);
-	else if (wpss_rproc == 0)
+	} else if (wpss_rproc == 0) {
+		cancel_work_sync(&wpss_loader);
 		icnss_wpss_unload(priv);
+	}
 
 	return count;
 }
@@ -5719,6 +5727,9 @@ static void icnss_remove(struct platform_device *pdev)
 	struct icnss_priv *priv = dev_get_drvdata(&pdev->dev);
 
 	icnss_pr_info("Removing driver: state: 0x%lx\n", priv->state);
+
+	if (priv->wpss_supported || priv->rproc_fw_download)
+		cancel_work_sync(&wpss_loader);
 
 	timer_delete(&priv->recovery_timer);
 
