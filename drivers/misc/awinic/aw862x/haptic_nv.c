@@ -20,6 +20,7 @@
 #include <linux/slab.h>
 #include <linux/version.h>
 #include <linux/interrupt.h>
+#include <linux/leds.h>
 #include <linux/debugfs.h>
 #include <linux/miscdevice.h>
 #include <linux/uaccess.h>
@@ -365,6 +366,10 @@ haptic_nv_i2c_probe(struct i2c_client *i2c)
 				goto err_aw8622x_parse_dt;
 			}
 		}
+		ret = aw8622x_vibrator_init(awinic->aw8622x);
+		if (ret < 0)
+			goto err_aw8622x_parse_dt;
+		aw8622x_haptic_init(awinic->aw8622x);
 		/* aw8622x irq */
 		if (gpio_is_valid(awinic->aw8622x->irq_gpio) &&
 		    !(awinic->aw8622x->flags & AW8622X_FLAG_SKIP_INTERRUPTS)) {
@@ -380,6 +385,16 @@ haptic_nv_i2c_probe(struct i2c_client *i2c)
 					__func__,
 					gpio_to_irq(awinic->aw8622x->irq_gpio),
 					ret);
+				sysfs_remove_group(
+					&awinic->aw8622x->vib_dev.dev->kobj,
+					&aw8622x_vibrator_attribute_group);
+#ifdef TIMED_OUTPUT
+				timed_output_dev_unregister(
+					&awinic->aw8622x->vib_dev);
+#else
+				devm_led_classdev_unregister(&i2c->dev,
+					&awinic->aw8622x->vib_dev);
+#endif
 				goto err_aw8622x_irq;
 			}
 		} else {
@@ -387,8 +402,6 @@ haptic_nv_i2c_probe(struct i2c_client *i2c)
 			/* disable feature support if gpio was invalid */
 			awinic->aw8622x->flags |= AW8622X_FLAG_SKIP_INTERRUPTS;
 		}
-		aw8622x_vibrator_init(awinic->aw8622x);
-		aw8622x_haptic_init(awinic->aw8622x);
 		aw8622x_ram_work_init(awinic->aw8622x);
 	}
 	/* aw86214 */
@@ -507,25 +520,32 @@ static void haptic_nv_i2c_remove(struct i2c_client *i2c)
 
 	} else if (awinic->name == AW86223 || awinic->name == AW86224_5) {
 		aw_dev_info("%s remove aw8622x\n", __func__);
+		if (gpio_is_valid(awinic->aw8622x->irq_gpio) &&
+		    !(awinic->aw8622x->flags & AW8622X_FLAG_SKIP_INTERRUPTS))
+			devm_free_irq(&awinic->aw8622x->i2c->dev,
+				      gpio_to_irq(awinic->aw8622x->irq_gpio),
+				      awinic->aw8622x);
+		if (awinic->aw8622x->vib_dev.dev)
+			sysfs_remove_group(&awinic->aw8622x->vib_dev.dev->kobj,
+					   &aw8622x_vibrator_attribute_group);
+#ifdef TIMED_OUTPUT
+		timed_output_dev_unregister(&awinic->aw8622x->vib_dev);
+#else
+		devm_led_classdev_unregister(&awinic->aw8622x->i2c->dev,
+					     &awinic->aw8622x->vib_dev);
+#endif
+		hrtimer_cancel(&awinic->aw8622x->timer);
+		hrtimer_cancel(&awinic->aw8622x->haptic_audio.timer);
 		cancel_delayed_work_sync(&awinic->aw8622x->ram_work);
 		cancel_work_sync(&awinic->aw8622x->haptic_audio.work);
-		hrtimer_cancel(&awinic->aw8622x->haptic_audio.timer);
 		if (awinic->aw8622x->isUsedIntn)
 			cancel_work_sync(&awinic->aw8622x->rtp_work);
 		cancel_work_sync(&awinic->aw8622x->vibrator_work);
 
-		hrtimer_cancel(&awinic->aw8622x->timer);
 		mutex_destroy(&awinic->aw8622x->lock);
 		mutex_destroy(&awinic->aw8622x->rtp_lock);
+		mutex_destroy(&awinic->aw8622x->ram_lock);
 		mutex_destroy(&awinic->aw8622x->haptic_audio.lock);
-		sysfs_remove_group(&awinic->aw8622x->i2c->dev.kobj,
-			&aw8622x_vibrator_attribute_group);
-#ifdef TIMED_OUTPUT
-		timed_output_dev_unregister(&awinic->aw8622x->vib_dev);
-#endif
-		devm_free_irq(&awinic->aw8622x->i2c->dev,
-			      gpio_to_irq(awinic->aw8622x->irq_gpio),
-					  awinic->aw8622x);
 
 	} else if (awinic->name == AW86214) {
 		aw_dev_info("%s remove aw86214\n", __func__);
