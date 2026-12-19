@@ -2486,16 +2486,17 @@ static int qpnp_pon_probe(struct platform_device *pdev)
 	}
 
 	if (sys_reset) {
+		sys_reset_dev = pon;
 		/* Must run before the PSCI restart handler (priority 129). */
 		rc = devm_register_sys_off_handler(dev, SYS_OFF_MODE_RESTART,
 						   SYS_OFF_PRIO_HIGH,
 						   qpnp_pon_restart, NULL);
 		if (rc) {
+			sys_reset_dev = NULL;
 			dev_err(dev, "Failed to register restart handler, rc=%d\n",
 				rc);
 			return rc;
 		}
-		sys_reset_dev = pon;
 	}
 	if (modem_reset)
 		modem_reset_dev = pon;
