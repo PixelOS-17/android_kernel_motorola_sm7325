@@ -1,5 +1,6 @@
 config NFC_ST21NFC
         tristate "ST21NFC NFC"
+        depends on I2C
         default n
         help
          Say Y here if you have a ST21NFC compatible

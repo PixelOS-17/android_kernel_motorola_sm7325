@@ -191,6 +191,8 @@ static int st21nfc_loc_set_polaritymode(struct st21nfc_dev *st21nfc_dev,
 	if (!ret) {
 		irqIsAttached = true;
 		st21nfc_disable_irq(st21nfc_dev);
+	} else {
+		st21nfc_dev->irq_enabled = false;
 	}
 
 	return ret;
@@ -666,11 +668,13 @@ static int nfc_parse_dt(struct device *dev, struct st21nfc_platform_data *pdata)
 	pdata->reset_gpio = of_get_named_gpio(np, "st,reset_gpio", 0);
 	if ((!gpio_is_valid(pdata->reset_gpio))) {
 		pr_err("[dsc]fail to get reset_gpio\n");
+		of_node_put(np);
 		return -EINVAL;
 	}
 	pdata->irq_gpio = of_get_named_gpio(np, "st,irq_gpio", 0);
 	if ((!gpio_is_valid(pdata->irq_gpio))) {
 		pr_err("[dsc]fail to get irq_gpio\n");
+		of_node_put(np);
 		return -EINVAL;
 	}
 
@@ -682,6 +686,7 @@ static int nfc_parse_dt(struct device *dev, struct st21nfc_platform_data *pdata)
 	pr_info("[dsc]get reset_gpio[%d], \
 	 irq_gpio[%d], polarity_mode[%d]\n",pdata->reset_gpio,
 	   pdata->irq_gpio, pdata->polarity_mode);
+	of_node_put(np);
 	return r;
 }
 #else
@@ -870,7 +875,8 @@ static int st21nfc_probe(struct i2c_client *client)
 		goto err_misc_register;
 	}
 
-	if (sysfs_create_group(&client->dev.kobj, &st21nfc_attr_grp)) {
+	ret = sysfs_create_group(&client->dev.kobj, &st21nfc_attr_grp);
+	if (ret) {
 		pr_err("sysfs_create_group failed\n");
 		goto err_request_irq_failed;
 	}
@@ -883,7 +889,7 @@ static int st21nfc_probe(struct i2c_client *client)
 	ret = st_clock_select(st21nfc_dev);
 	if (ret < 0) {
 		pr_err("st_clock_select failed\n");
-		goto err_request_irq_failed;
+		goto err_clock_select;
 	}
 	pr_info("done successfully\n");
 
@@ -976,6 +982,9 @@ static int st21nfc_probe(struct i2c_client *client)
 #endif
 	return 0;
 
+err_clock_select:
+	device_init_wakeup(&client->dev, false);
+	sysfs_remove_group(&client->dev.kobj, &st21nfc_attr_grp);
 err_request_irq_failed:
 	misc_deregister(&st21nfc_dev->st21nfc_device);
 err_misc_register:
@@ -1009,7 +1018,12 @@ static void st21nfc_remove(struct i2c_client *client)
 
 	st21nfc_dev = i2c_get_clientdata(client);
 	st_clock_deselect(st21nfc_dev);
-	free_irq(client->irq, st21nfc_dev);
+	if (irqIsAttached) {
+		free_irq(client->irq, st21nfc_dev);
+		irqIsAttached = false;
+	}
+	device_init_wakeup(&client->dev, false);
+	sysfs_remove_group(&client->dev.kobj, &st21nfc_attr_grp);
 	misc_deregister(&st21nfc_dev->st21nfc_device);
 	mutex_destroy(&st21nfc_dev->platform_data.read_mutex);
 	if (gpio_is_valid(st21nfc_dev->platform_data.reset_gpio))
